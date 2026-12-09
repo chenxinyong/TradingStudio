@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Parquet.Net" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TradingStudio.MarketData.Abstractions\TradingStudio.MarketData.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

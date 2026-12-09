@@ -424,3 +424,25 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# TradingStudio runtime outputs (anchored to the repository root)
+/logs/
+/archive/
+/quality/
+/health/
+/src/Data/universes/
+/*.duckdb
+/*.duckdb.wal
+/src/Data/**/*.duckdb
+/src/Data/**/*.duckdb.wal
+
+# Vendored NuGet packages (FtdcNet.CTP is not published on nuget.org)
+!/src/Packages/
+!/src/Packages/README.md
+!/src/Packages/*.nupkg
+# Web client build outputs
+/src/Clients/web/dist/
+/src/Clients/web/.vite/
+*.tsbuildinfo
+# Agent runtime data
+/src/Data/Agents/

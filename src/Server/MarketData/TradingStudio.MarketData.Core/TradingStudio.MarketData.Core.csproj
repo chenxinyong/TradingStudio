@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\TradingStudio.MarketData.Abstractions\TradingStudio.MarketData.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

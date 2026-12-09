@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\TradingStudio.MarketData.Abstractions\TradingStudio.MarketData.Abstractions.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Core\TradingStudio.MarketData.Core.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Aggregation\TradingStudio.MarketData.Aggregation.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Storage\TradingStudio.MarketData.Storage.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Persistence.DuckDB\TradingStudio.MarketData.Persistence.DuckDB.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Adapters.Ctp\TradingStudio.MarketData.Adapters.Ctp.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Archive.Parquet\TradingStudio.MarketData.Archive.Parquet.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Observability\TradingStudio.MarketData.Observability.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Api\TradingStudio.MarketData.Api.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TradingStudio.MarketData.Ctp.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Include="..\..\..\..\src\Data\Reference\symbols.json"
+          Link="data\symbols.json"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\..\src\Data\Reference\calendars\*.json"
+          Link="data\calendars\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,67 @@
+name: Market Data
+
+on:
+  push:
+    paths:
+      - "src/Server/MarketData/**"
+      - "src/Server/Tooling/**"
+      - "src/Shared/**"
+      - "src/Tests/Server/MarketData/**"
+      - "src/Benchmarks/MarketData/**"
+      - "src/Examples/MarketData/**"
+      - "src/Ops/**"
+      - "src/Data/Reference/**"
+      - "docs/MarketData/**"
+      - "src/Packages/**"
+      - "Directory.Build.props"
+      - "Directory.Packages.props"
+      - "global.json"
+      - "NuGet.config"
+      - "TradingStudio.sln"
+      - ".github/workflows/market-data.yml"
+  pull_request:
+    paths:
+      - "src/Server/MarketData/**"
+      - "src/Server/Tooling/**"
+      - "src/Shared/**"
+      - "src/Tests/Server/MarketData/**"
+      - "src/Benchmarks/MarketData/**"
+      - "src/Examples/MarketData/**"
+      - "src/Ops/**"
+      - "src/Data/Reference/**"
+      - "docs/MarketData/**"
+      - "src/Packages/**"
+      - "Directory.Build.props"
+      - "Directory.Packages.props"
+      - "global.json"
+      - "NuGet.config"
+      - "TradingStudio.sln"
+      - ".github/workflows/market-data.yml"
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "11.0.x"
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Packages.props
+            global.json
+            src/Packages/**
+      - name: Restore
+        run: dotnet restore TradingStudio.sln --configfile NuGet.config
+      - name: Build
+        run: dotnet build TradingStudio.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
+      - name: Performance gates
+        run: >
+          dotnet run
+          --project src/Benchmarks/MarketData/TradingStudio.MarketData.Benchmarks/TradingStudio.MarketData.Benchmarks.csproj
+          --configuration Release --no-build -- 20000

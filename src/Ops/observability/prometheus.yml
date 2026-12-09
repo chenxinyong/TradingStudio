@@ -1,0 +1,16 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: marketdata-worker
+    metrics_path: /metrics
+    static_configs:
+      # Worker 默认绑定 127.0.0.1:5080。
+      # Prometheus 在容器内运行时，把 targets 改成
+      # host.docker.internal:5080 或使用 host 网络。
+      - targets:
+          - 127.0.0.1:5080

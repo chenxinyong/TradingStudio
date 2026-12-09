@@ -1,0 +1,49 @@
+# TradingStudio 文档
+
+这里保存平台设计、模块说明、运维手册和历史验证记录。代码、测试、数据、基准和脚本
+分别位于 `src/` 下；文档中的路径均以仓库根目录为基准，历史文档会注明其时效性。
+
+## 概览
+
+- [TradingStudio 仓库说明](repository.md)
+
+## 架构
+
+- [平台架构与模块约定](architecture/overview.md)
+- [AI Agent 架构与安全边界](architecture/ai-agents.md)
+
+## Agents
+
+- [Agents 模块说明](../src/Server/Agents/README.md)
+- [Agent 定义与提示词](../src/Server/Agents/Definitions/README.md)
+- [AI Agent 架构与安全边界](architecture/ai-agents.md)
+
+## MarketData
+
+- [模块说明](MarketData/README.md)
+- [品种静态元数据](MarketData/symbols.md)
+- [SignalR 认证](MarketData/api/signalr-authentication.md)
+- [实时推送 V1.1 简化方案](MarketData/TradingStudio.MarketData.Push.V1.1.SimplifiedPlan.md)
+- [可观测性部署与运维](MarketData/observability/README.md)
+- [运维手册](MarketData/observability/runbook.md)
+- [全市场自动订阅](MarketData/observability/universe.md)
+- [性能门禁](MarketData/observability/benchmarks.md)
+
+## 历史记录
+
+以下文档记录当时的方案、审核或验证结果，路径和接口可能已变化；当前实现以
+[模块说明](MarketData/README.md) 和 [平台架构](architecture/overview.md) 为准。
+
+- [推送 V1.0 设计](MarketData/TradingStudio.MarketData.Push.V1.0.Design.md)
+- [.NET 10 日志与可观测性架构规范](MarketData/DotNet10_Logging_Observability_Architecture_V1.0.md)
+- [可观测性方案 V1.0](MarketData/plans/OBSERVABILITY_PLAN.md)
+- [可观测性执行计划](MarketData/plans/OBSERVABILITY_EXECUTION_PLAN.md)
+- [代码审核报告（2026-12-05）](MarketData/reviews/CODE_REVIEW_2026-12-05.md)
+- [SimNow 与全市场验证记录](MarketData/observability/validation/README.md)
+
+## 维护约定
+
+- 当前目录、模块状态和构建命令以根目录 [README](../README.md) 与本索引为准。
+- 移动代码目录时同步更新 Markdown 相对链接、CI 路径和 `TradingStudio.sln`。
+- 历史文档保留原始结论；仓库路径和链接可同步到现行布局，行为与接口以现行文档为准。
+- 设计变更先更新架构文档，再更新模块 README 和运维手册。

@@ -1,0 +1,157 @@
+groups:
+  - name: marketdata
+    rules:
+      - alert: MarketDataWorkerUnhealthy
+        expr: marketdata_worker_healthy == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "行情采集 Worker 不健康"
+          description: "marketdata_worker_healthy=0，检查 CTP 连接、写入失败和日志。"
+
+      - alert: MarketDataShardsDisconnected
+        expr: >
+          marketdata_shards_expected > 0
+          and marketdata_shards_connected < marketdata_shards_expected
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "行情分片未全部连接"
+          description: "期望 {{ $labels.instance }} 个分片，实际连接不足。"
+
+      - alert: MarketDataNoTicksInSession
+        expr: >
+          marketdata_in_session == 1
+          and marketdata_last_tick_age > 60
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "交易时段内 60 秒无行情"
+          description: "连接可能存在但未收到 Tick，检查前置、订阅和 session 配置。"
+
+      - alert: MarketDataRawDropped
+        expr: increase(marketdata_raw_dropped_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "Raw 行情队列发生丢弃"
+          description: "Raw 事件已丢失，立即检查磁盘、DuckDB 和应用日志。"
+
+      - alert: MarketDataBarsDropped
+        expr: increase(marketdata_bars_dropped_total[5m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "分钟线队列发生丢弃"
+          description: "分钟线已丢失，检查分钟线写入和派生重建。"
+
+      - alert: MarketDataFrequentReconnects
+        expr: increase(marketdata_reconnects_total[10m]) > 3
+        labels:
+          severity: warning
+        annotations:
+          summary: "行情分片频繁重连"
+          description: "10 分钟内重连超过 3 次，检查网络、CTP 前置和登录超时。"
+
+      - alert: MarketDataRawQueueHigh
+        expr: >
+          (marketdata_raw_queue_depth
+           / clamp_min(marketdata_raw_queue_capacity, 1)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Raw 队列使用率超过 50%"
+          description: "DuckDB 写入可能变慢，检查磁盘和写入延迟。"
+
+      - alert: MarketDataBarsQueueHigh
+        expr: >
+          (marketdata_bars_queue_depth
+           / clamp_min(marketdata_bars_queue_capacity, 1)) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "分钟线队列使用率超过 50%"
+          description: "检查分钟线写入和派生重建耗时。"
+
+      - alert: MarketDataTicksRejected
+        expr: sum(rate(marketdata_ticks_rejected_total[5m])) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "行情快照拒绝速率偏高"
+          description: "检查交易时段配置、合约映射、交易日元数据和乱序。"
+
+      - alert: MarketDataArchiveSlow
+        expr: >
+          histogram_quantile(
+            0.99,
+            sum by (le) (rate(marketdata_archive_duration_bucket[1h]))
+          ) > 60
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Parquet 归档 P99 超过 60 秒"
+          description: "检查归档磁盘、Parquet 校验和 DuckDB 读取压力。"
+
+      - alert: MarketDataSubscriptionsIncomplete
+        expr: >
+          marketdata_subscriptions_desired > 0
+          and marketdata_subscriptions_active
+              < marketdata_subscriptions_desired
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "订阅数量不足"
+          description: "期望 {{ $labels.instance }} 个订阅，实际激活少于期望，检查 CTP 额度、订阅确认和日志。"
+
+      - alert: MarketDataInstrumentsStale
+        expr: >
+          marketdata_in_session == 1
+          and marketdata_instruments_stale > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "存在长时间未更新的合约"
+          description: "有 {{ $labels.instance }} 个合约超过 60 秒未更新，检查品种流动性和订阅状态。"
+
+      - alert: MarketDataInstrumentsMissing
+        expr: >
+          marketdata_in_session == 1
+          and marketdata_subscriptions_desired > 0
+          and marketdata_instruments_missing
+              / marketdata_subscriptions_desired > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "超过 5% 的合约从未收到行情"
+          description: "检查订阅确认、合约映射和交易所行情源。"
+
+      - alert: MarketDataEventLagHigh
+        expr: marketdata_event_lag > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "行情接收延迟超过 5 秒"
+          description: "检查网络、前置拥塞和本机时钟。"
+
+      - alert: MarketDataBarCoverageLow
+        expr: >
+          marketdata_bar_coverage > 0
+          and marketdata_bar_coverage < 0.995
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "最近交易日分钟覆盖率低于 99.5%"
+          description: "查看 quality/ 报告和缺口日志，确认是否需要补数。"

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Server\MarketData\TradingStudio.MarketData.Abstractions\TradingStudio.MarketData.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\Server\MarketData\TradingStudio.MarketData.Core\TradingStudio.MarketData.Core.csproj" />
+    <ProjectReference Include="..\..\..\Server\MarketData\TradingStudio.MarketData.Aggregation\TradingStudio.MarketData.Aggregation.csproj" />
+    <ProjectReference Include="..\..\..\Server\MarketData\TradingStudio.MarketData.Persistence.DuckDB\TradingStudio.MarketData.Persistence.DuckDB.csproj" />
+    <ProjectReference Include="..\..\..\Server\MarketData\TradingStudio.MarketData.Storage\TradingStudio.MarketData.Storage.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,53 @@
+# OpenTelemetry Collector 示例。
+# Worker / API 通过 Observability:OtlpEndpoint 指向本 Collector 的 4317 端口。
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 75
+    spike_limit_percentage: 20
+  batch: {}
+
+exporters:
+  # 可选：把指标再暴露为 Prometheus 端点，供 Prometheus 抓取。
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  # Trace 后端示例：Tempo / Jaeger 的 OTLP gRPC 端点。
+  otlp/tempo:
+    endpoint: tempo:4317
+    tls:
+      insecure: true
+
+  # 日志后端示例：Loki 的 OTLP HTTP 端点。
+  # 当前 MarketData 的 Serilog 日志写本地文件；如后续接入 OTLP 日志再启用。
+  otlphttp/loki:
+    endpoint: http://loki:3100/otlp
+
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, batch]
+      exporters: [otlp/tempo]
+    # 可选日志管道；MarketData 当前不通过 OTel 导出日志。
+    # logs:
+    #   receivers: [otlp]
+    #   processors: [memory_limiter, batch]
+    #   exporters: [otlphttp/loki]

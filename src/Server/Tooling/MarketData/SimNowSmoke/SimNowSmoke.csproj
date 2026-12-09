@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\MarketData\TradingStudio.MarketData.Adapters.Ctp\TradingStudio.MarketData.Adapters.Ctp.csproj" />
+    <ProjectReference Include="..\..\..\MarketData\TradingStudio.MarketData.Persistence.DuckDB\TradingStudio.MarketData.Persistence.DuckDB.csproj" />
+    <ProjectReference Include="..\..\..\MarketData\TradingStudio.MarketData.Storage\TradingStudio.MarketData.Storage.csproj" />
+  </ItemGroup>
+</Project>

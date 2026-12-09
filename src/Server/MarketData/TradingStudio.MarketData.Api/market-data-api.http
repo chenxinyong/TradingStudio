@@ -1,0 +1,18 @@
+@baseUrl = http://127.0.0.1:5080
+
+### Schema metadata
+GET {{baseUrl}}/api/schema
+
+### Historical one-minute bars
+GET {{baseUrl}}/api/bars?instrumentId=42&resolution=Minute&start=2026-12-03T00:00:00Z&end=2026-12-04T00:00:00Z
+
+### Invalid resolution
+GET {{baseUrl}}/api/bars?instrumentId=42&resolution=Invalid&start=2026-12-03T00:00:00Z&end=2026-12-04T00:00:00Z
+
+### Archived five-minute bars
+GET {{baseUrl}}/api/archive/bars?instrumentId=42&tradingDay=2026-12-03&resolution=FiveMinutes
+
+### Realtime quotes
+# SignalR WebSocket: /hub/marketdata
+# Method: Stream(MarketSubscription)
+# See docs/api/signalr-authentication.md for the JSON batch contract.
