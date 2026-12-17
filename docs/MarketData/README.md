@@ -4,6 +4,67 @@ TradingStudio 的独立行情数据模块。LEAN 和 CTP 特定类型不进入�
 
 > 以下命令默认在仓库根目录执行。
 
+## 采集稳定性约定
+
+- `WorkerHealth.IsHealthy` 同时要求：分片连接、无持久化失败、无丢弃、订阅确认完整；交易时段内还要求最后事件接收时间未超过 `StaleTickGraceSeconds`（默认 120 秒），且分钟线从**结束时间**（开始时间 + 1 分钟）起未超过 `BarStaleGraceSeconds`（默认 120 秒），避免整分钟边界瞬时误报 `staleBar`。
+- 全局 Tick/Bar 新鲜度时间戳使用单调最大值更新，晚到的旧快照或旧分钟修订 Bar 不得回退健康时间；Tick 存活判断使用 `ReceiveTime`，`lastTickAt` 保留最大交易所时间。
+- `health/worker.json` 输出 `inSession`、`lastTickAgeSeconds`、`lastReceiveAgeSeconds`、`lastBarAgeSeconds` 和 `degradedReasons`（`staleTick`、`staleBar`），避免“连接正常但长期无行情/无分钟线”被报告为健康。
+- 周期摘要在健康降级时也生成，不再因 `/health != 200` 直接跳过。
+- 支持 `MarketData:MdFronts`（或 `SIMNOW_MD_FRONTS`）配置 MD 前置池：分片按偏移分布到不同前置，重连时轮转到下一个前置。
+- 自动发现仅在非交易时段刷新合约宇宙；交易时段冻结订阅集合，避免盘中订阅变更与重连叠加。
+- 订阅确认使用“部分成功”结果：失败合约局部重试，不因单个批次超时销毁整个分片会话。
+- 启动失败（例如盘前 TD 前置未开放）后每 20 秒自动重试，后续尝试复用已创建数据库；整体启动宽限到开盘后 8 分钟，迟到启动额外给 10 分钟。
+- 质量检查的 `ReceiveBeforeExchange` 容忍 2 秒交易所/本地时钟偏差；`WARN` 会继续执行实时归档，Session 结果记为 `PASS_WITH_WARNINGS`，仅 `FAIL` 跳过归档。
+- 夜盘/日盘的最终质量判断以 `session-report.md` 与 `quality-report.md` 为准；`PASS` 仅表示结构性检查通过，`BarsGap` 比例仍需单独评估。
+
+## 统一数据湖与实时归档
+
+统一数据湖默认布局：
+
+```text
+<lake>/
+├─ ticks/source=live/exchange=SHFE/trading_day=2026-12-16/ticks.parquet
+├─ ticks/source=jinshuyuan/exchange=SHFE/trading_day=2024-01-02/ticks.parquet
+└─ catalog/coverage.json
+```
+
+实时采集收盘后使用 `TradingStudio.MarketData.Lake.Cli` 归档：
+
+```powershell
+dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\TradingStudio.MarketData.Lake.Cli.csproj `
+  --configuration Release -- archive-live `
+  --database C:\MarketData\validation\20261216-day\data\market.duckdb `
+  --lake D:\MarketData\lake `
+  --trading-day 2026-12-16 `
+  --source live
+
+dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\TradingStudio.MarketData.Lake.Cli.csproj `
+  --configuration Release -- coverage --lake D:\MarketData\lake
+
+dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\TradingStudio.MarketData.Lake.Cli.csproj `
+  --configuration Release -- verify --lake D:\MarketData\lake
+```
+
+说明：
+
+- 当前实时归档仅合并现有 CTP 标准化事件中的 L1 Quote 和 Trade/State 字段，五档 2–5 档为空；金数源历史导入保留完整五档。
+- `catalog/coverage.json` 记录每个 `source/exchange/trading_day` 的 Parquet 路径、行数、大小、SHA256、合约数和时间范围。
+- 实时归档按会话 DuckDB 的 `market_raw_events` 投影，原始 DuckDB 仅作为热层和重放源保留，长期以 Parquet 为准。
+- `run-marketdata-session.ps1` 在质量结果为 `PASS` 或 `WARN` 时自动执行 `archive-live`，仅 `FAIL` 跳过；默认数据湖为 `C:\MarketData\lake`，可通过 `-LakeRoot`、`-LakeCliPath`、`-SkipArchive` 控制，并支持 `-AttachExistingWorker` 附着到已运行的 Worker。
+- 金数源历史导入命令：
+
+```powershell
+$env:JINSHUYUAN_PASSWORD = "<vendor-password>"
+dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\TradingStudio.MarketData.Lake.Cli.csproj `
+  --configuration Release -- import-jinshuyuan `
+  --source C:\Works\Datas `
+  --lake C:\MarketData\lake `
+  --from 2026-01 --to 2026-06 `
+  --temp C:\MarketData\tmp\jinshuyuan
+```
+
+导入按“归档 → 交易日 → 交易所”写入 `source=jinshuyuan`，跳过“主力连续/次主力连续”等非具体合约文件，并依据 `catalog/coverage.json` 断点续跑。
+
 ## 构建与测试
 
 ```powershell

@@ -22,6 +22,11 @@ public sealed class WorkerOptions
 
     public string? MdFront { get; set; }
 
+    /// <summary>
+    /// 可选行情前置池。配置多个前置时按分片轮转，重连时切换到下一个前置。
+    /// </summary>
+    public string[] MdFronts { get; set; } = [];
+
     public string? TdFront { get; set; }
 
     public string? ContractCachePath { get; set; }
@@ -90,7 +95,13 @@ public sealed class WorkerOptions
     /// <summary>
     /// 交易节开始后的无行情告警宽限秒数，避免休市边界误报。
     /// </summary>
-    public int StaleTickGraceSeconds { get; set; } = 60;
+    public int StaleTickGraceSeconds { get; set; } = 120;
+
+    /// <summary>
+    /// 交易时段内分钟线允许落后的秒数，超过后健康状态标记 staleBar。
+    /// 以分钟线结束时间（开始时间 + 1 分钟）计时，默认 120 秒。
+    /// </summary>
+    public int BarStaleGraceSeconds { get; set; } = 120;
 
     public int ReconnectInitialMilliseconds { get; set; } = 2_000;
 

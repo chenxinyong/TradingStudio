@@ -19,7 +19,7 @@ TradingStudio 个人量化交易平台：行情采集、策略、交易执行、
 
 | 客户端 | 目录 | 技术栈 | 状态 |
 | --- | --- | --- | --- |
-| Web | `src/Clients/web/` | Vue 3 + Vite + TypeScript | 预留 |
+| Web | `src/Clients/web/` | Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts | 预留 |
 | Desktop | `src/Clients/desktop/` | .NET 11 + WPF | 预留 |
 | CLI | `src/Clients/cli/` | .NET 11 Console | 预留 |
 
@@ -77,7 +77,7 @@ TradingStudio/
 - `global.json` 固定 SDK `11.0.100`，`rollForward: latestFeature`。
 - `Directory.Packages.props` 集中管理 NuGet 版本。
 - `Directory.Build.props` 统一可空引用、分析器、确定性构建和警告即错误。
-- Vue 3 + Vite + TypeScript；WPF 与 CLI 使用 .NET 11。
+- Vue 3 + Vite + TypeScript + Naive UI，K 线使用 TradingView Lightweight Charts v5；WPF 与 CLI 使用 .NET 11。
 - CTP 通过 `FtdcNet.CTP 1.5.0`（MIT，内置在 `src/Packages/`）。
 - AI 默认接入 DeepSeek（OpenAI 兼容 Chat Completions），默认模型 `deepseek-v4-pro`；
   密钥只从服务端 `DEEPSEEK_API_KEY` 读取。
@@ -97,7 +97,7 @@ dotnet build TradingStudio.sln --configuration Release --no-restore
 dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
 ```
 
-当前基线：.NET 11 Release 构建 0 警告 / 0 错误，170 个测试通过。
+当前基线：.NET 11 Release 构建 0 警告 / 0 错误，187 个测试通过。
 
 ## 运行 Worker
 

@@ -446,3 +446,7 @@ FodyWeavers.xsd
 *.tsbuildinfo
 # Agent runtime data
 /src/Data/Agents/
+
+# Claude Code local/personal settings
+/.claude/settings.local.json
+/CLAUDE.local.md

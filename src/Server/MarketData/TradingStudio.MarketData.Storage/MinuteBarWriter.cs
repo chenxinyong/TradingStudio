@@ -215,7 +215,7 @@ public sealed class MinuteBarWriter : IAsyncDisposable
         }
 
         Interlocked.Add(ref _written, latest.Length);
-        Interlocked.Exchange(
+        MonotonicTimestamp.UpdateMax(
             ref _lastBarTicks,
             latest.Max(bar => bar.Start).UtcTicks);
         batch.Clear();

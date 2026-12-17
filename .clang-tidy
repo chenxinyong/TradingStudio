@@ -1,0 +1,18 @@
+# TradingStudio C++ 静态检查配置
+# 规范说明见 docs/cpp-coding-standard.md 第 7 节与附录 A。
+# 所有启用告警按错误处理；需要豁免时在代码行内写 NOLINT 并注明理由与负责人。
+Checks: >
+  -*,
+  bugprone-*,
+  cert-*,
+  cppcoreguidelines-*,
+  hicpp-*,
+  modernize-*,
+  performance-*,
+  -modernize-use-trailing-return-type,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-magic-numbers,
+  -bugprone-easily-swappable-parameters
+WarningsAsErrors: '*'
+HeaderFilterRegex: '.*'
+FormatStyle: file

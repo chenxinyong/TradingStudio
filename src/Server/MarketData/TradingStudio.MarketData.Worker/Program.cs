@@ -78,6 +78,9 @@ builder.Services
         options.StaleTickGraceSeconds >= 0,
         "MarketData:StaleTickGraceSeconds must be non-negative.")
     .Validate(options =>
+        options.BarStaleGraceSeconds >= 0,
+        "MarketData:BarStaleGraceSeconds must be non-negative.")
+    .Validate(options =>
         !string.IsNullOrWhiteSpace(options.StopFilePath),
         "MarketData:StopFilePath is required.")
     .Validate(options =>

@@ -116,10 +116,9 @@ public sealed class ReconnectController : IAsyncDisposable
                     .ToArray();
             }
 
-            if (add.Length > 0)
-            {
-                await _session.SubscribeManyAsync(add, cancellationToken);
-            }
+            var failed = add.Length > 0
+                ? await SubscribeWithRetryAsync(_session, add, cancellationToken)
+                : Array.Empty<string>();
 
             if (remove.Length > 0)
             {
@@ -128,6 +127,9 @@ public sealed class ReconnectController : IAsyncDisposable
                     cancellationToken);
             }
 
+            var failedSet = new HashSet<string>(
+                failed,
+                StringComparer.OrdinalIgnoreCase);
             lock (_subscriptionLock)
             {
                 foreach (var instrumentId in remove)
@@ -137,7 +139,10 @@ public sealed class ReconnectController : IAsyncDisposable
 
                 foreach (var instrumentId in add)
                 {
-                    _activeSubscriptions.Add(instrumentId);
+                    if (!failedSet.Contains(instrumentId))
+                    {
+                        _activeSubscriptions.Add(instrumentId);
+                    }
                 }
             }
         }
@@ -186,6 +191,40 @@ public sealed class ReconnectController : IAsyncDisposable
 
     public async ValueTask DisposeAsync() => await StopAsync();
 
+    private static async ValueTask<IReadOnlyList<string>> SubscribeWithRetryAsync(
+        IMarketDataSession session,
+        IReadOnlyCollection<string> desired,
+        CancellationToken cancellationToken)
+    {
+        if (desired.Count == 0)
+        {
+            return Array.Empty<string>();
+        }
+
+        IReadOnlyCollection<string> pending = desired;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt > 0)
+            {
+                await Task.Delay(
+                    TimeSpan.FromMilliseconds(500),
+                    cancellationToken);
+            }
+
+            var failed = await session.SubscribeManyWithResultAsync(
+                pending,
+                cancellationToken);
+            if (failed.Count == 0)
+            {
+                return Array.Empty<string>();
+            }
+
+            pending = failed;
+        }
+
+        return pending.ToArray();
+    }
+
     private async Task RunAsync(CancellationToken cancellationToken)
     {
         var attempt = 0;
@@ -213,13 +252,19 @@ public sealed class ReconnectController : IAsyncDisposable
                         desired = _subscriptions.ToArray();
                     }
 
-                    await _session.SubscribeManyAsync(
+                    var failed = await SubscribeWithRetryAsync(
+                        _session,
                         desired,
                         cancellationToken);
+                    var failedSet = new HashSet<string>(
+                        failed,
+                        StringComparer.OrdinalIgnoreCase);
                     lock (_subscriptionLock)
                     {
                         _activeSubscriptions.Clear();
-                        _activeSubscriptions.UnionWith(desired);
+                        _activeSubscriptions.UnionWith(
+                            desired.Where(instrumentId =>
+                                !failedSet.Contains(instrumentId)));
                     }
 
                     _connected = true;

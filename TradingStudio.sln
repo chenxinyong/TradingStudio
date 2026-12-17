@@ -103,6 +103,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Ex
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Rebuild", "src\Server\Tooling\MarketData\TradingStudio.MarketData.Rebuild\TradingStudio.MarketData.Rebuild.csproj", "{39B76EF3-948D-B8EC-F69E-9DB25106F3F7}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Lake.Cli", "src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\TradingStudio.MarketData.Lake.Cli.csproj", "{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Api.Tests", "src\Tests\Server\MarketData\TradingStudio.MarketData.Api.Tests\TradingStudio.MarketData.Api.Tests.csproj", "{C915E03B-A14C-593A-AA4E-ECF5C25A1A67}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Architecture.Tests", "src\Tests\Server\MarketData\TradingStudio.MarketData.Architecture.Tests\TradingStudio.MarketData.Architecture.Tests.csproj", "{D3502ADC-85E5-7D65-CA9B-D7A25F87CDCE}"
@@ -112,6 +114,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Ctp.Tests", "src\Tests\Server\MarketData\TradingStudio.MarketData.Ctp.Tests\TradingStudio.MarketData.Ctp.Tests.csproj", "{CD7347CD-C021-4D32-38FA-3F689B67D063}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.MarketData.Persistence.DuckDB.Tests", "src\Tests\Server\MarketData\TradingStudio.MarketData.Persistence.DuckDB.Tests\TradingStudio.MarketData.Persistence.DuckDB.Tests.csproj", "{9489DBA4-3960-5F9F-10CB-FEC287827D58}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingStudio.Architecture.Tests", "src\Tests\Server\Architecture\TradingStudio.Architecture.Tests\TradingStudio.Architecture.Tests.csproj", "{FCF096ED-EF2D-4038-84DF-56EA39691FCA}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -183,6 +187,10 @@ Global
 		{39B76EF3-948D-B8EC-F69E-9DB25106F3F7}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{39B76EF3-948D-B8EC-F69E-9DB25106F3F7}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{39B76EF3-948D-B8EC-F69E-9DB25106F3F7}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E}.Release|Any CPU.Build.0 = Release|Any CPU
 		{C915E03B-A14C-593A-AA4E-ECF5C25A1A67}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{C915E03B-A14C-593A-AA4E-ECF5C25A1A67}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{C915E03B-A14C-593A-AA4E-ECF5C25A1A67}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -203,6 +211,10 @@ Global
 		{9489DBA4-3960-5F9F-10CB-FEC287827D58}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9489DBA4-3960-5F9F-10CB-FEC287827D58}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9489DBA4-3960-5F9F-10CB-FEC287827D58}.Release|Any CPU.Build.0 = Release|Any CPU
+		{FCF096ED-EF2D-4038-84DF-56EA39691FCA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{FCF096ED-EF2D-4038-84DF-56EA39691FCA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{FCF096ED-EF2D-4038-84DF-56EA39691FCA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{FCF096ED-EF2D-4038-84DF-56EA39691FCA}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -257,11 +269,13 @@ Global
 		{04EBB524-56F9-24C6-0388-63CAFBB4E0BA} = {E6983660-0A2B-4C5E-915B-37F593AA072F}
 		{58D9E9DB-9091-5746-2E18-9679F48324F4} = {E6983660-0A2B-4C5E-915B-37F593AA072F}
 		{39B76EF3-948D-B8EC-F69E-9DB25106F3F7} = {E6983660-0A2B-4C5E-915B-37F593AA072F}
+		{A7E6C2D1-5B4F-4C3A-9E8D-1F2A3B4C5D6E} = {E6983660-0A2B-4C5E-915B-37F593AA072F}
 		{C915E03B-A14C-593A-AA4E-ECF5C25A1A67} = {D8014D0A-7C09-DDEB-C6EA-1390F95083E5}
 		{D3502ADC-85E5-7D65-CA9B-D7A25F87CDCE} = {D8014D0A-7C09-DDEB-C6EA-1390F95083E5}
 		{4ED70F97-9777-5252-D7A3-AC657911A5F4} = {D8014D0A-7C09-DDEB-C6EA-1390F95083E5}
 		{CD7347CD-C021-4D32-38FA-3F689B67D063} = {D8014D0A-7C09-DDEB-C6EA-1390F95083E5}
 		{9489DBA4-3960-5F9F-10CB-FEC287827D58} = {D8014D0A-7C09-DDEB-C6EA-1390F95083E5}
+		{FCF096ED-EF2D-4038-84DF-56EA39691FCA} = {1D7F40C2-EFAD-4616-616E-B11E8F353DC0}
 	EndGlobalSection
 	GlobalSection(ExtensibilityGlobals) = postSolution
 		SolutionGuid = {92F80BB4-ED8C-E89A-D868-EBD59E48860A}

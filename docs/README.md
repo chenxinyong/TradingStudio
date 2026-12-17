@@ -6,11 +6,15 @@
 ## 概览
 
 - [TradingStudio 仓库说明](repository.md)
+- [测试规范](testing.md)
+- [C++ 编码规范](cpp-coding-standard.md)
+- [C++ 学习路线](cpp-learning-path.md)
 
 ## 架构
 
 - [平台架构与模块约定](architecture/overview.md)
 - [量化交易引擎设计 V1.0（提案）](architecture/trading-engine.md)
+- [TradingStudio 总体架构评估（2026-12-15）](architecture/assessment-2026-12-15.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 
 ## Agents
@@ -28,6 +32,8 @@
 - [模块说明](MarketData/README.md)
 - [品种静态元数据](MarketData/symbols.md)
 - [SignalR 认证](MarketData/api/signalr-authentication.md)
+- [统一行情 API 与 Web/WPF/CLI 接入](MarketData/api/unified-market-data-api.md)
+- [金数源历史 Tick 导入方案](MarketData/plans/JINSHUYUAN_TICK_IMPORT_PLAN.md)
 - [实时推送 V1.1 简化方案](MarketData/TradingStudio.MarketData.Push.V1.1.SimplifiedPlan.md)
 - [可观测性部署与运维](MarketData/observability/README.md)
 - [运维手册](MarketData/observability/runbook.md)

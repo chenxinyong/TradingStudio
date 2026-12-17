@@ -85,6 +85,13 @@ public sealed class CtpMarketDataSession : IMarketDataSession
             instrumentIds,
             cancellationToken);
 
+    public async ValueTask<IReadOnlyList<string>> SubscribeManyWithResultAsync(
+        IReadOnlyCollection<string> instrumentIds,
+        CancellationToken cancellationToken) =>
+        await _session.SubscribeForAcknowledgmentWithResultAsync(
+            instrumentIds,
+            cancellationToken);
+
     public async ValueTask UnsubscribeManyAsync(
         IReadOnlyCollection<string> instrumentIds,
         CancellationToken cancellationToken) =>

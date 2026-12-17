@@ -179,7 +179,12 @@ $lines += "| BarsDropped | $barsDroppedDelta |"
 $lines += ""
 $lines += "## Quick Checks"
 $lines += ""
-$lines += "- Health 200 and ticks increasing."
+if ($healthCode -eq 200) {
+    $lines += "- Health 200 and ticks increasing."
+}
+else {
+    $lines += "- Health degraded: $healthStatus ($healthCode)."
+}
 $lines += "- Rejected/raw/bar drops should be zero."
 $lines += "- Queue depths should stay bounded."
 $lines += "- SignalR push metrics only move when clients are connected."

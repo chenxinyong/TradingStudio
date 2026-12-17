@@ -33,18 +33,18 @@ TradingStudio 是个人量化交易平台，目标是把行情采集、策略、
 | AI Agents | `src/Server/Agents/` | Phase 1 骨架，未加入解决方案 |
 | 策略 / 交易 / 回测 / 风控 / 监控 | `src/Server/<Module>/` | 预留 |
 | Web / WPF / CLI 客户端 | `src/Clients/` | 预留 |
-| 测试 | `src/Tests/` | 行情测试 170 个通过 |
+| 测试 | `src/Tests/` | 全量测试 187 个通过 |
 | 性能门禁 | `src/Benchmarks/MarketData/` | 已接入 CI |
 | 运维脚本 | `src/Ops/MarketData/` | 发布、验证、安全检查 |
 | 可观测性配置 | `src/Ops/observability/` | Prometheus / Grafana / OTel |
 
-解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 21 个项目：16 个源代码/示例/基准项目
-和 5 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
+解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 22 个项目：16 个源代码/示例/基准项目
+和 6 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
 
 当前质量基线：
 
 - Release 构建：0 警告 / 0 错误。
-- 全量测试：170 通过 / 0 失败。
+- 全量测试：187 通过 / 0 失败。
 - 性能门禁：退出码 0。
 
 ## 3. 快速开始
@@ -117,7 +117,7 @@ TradingStudio/
 │  │  ├─ Strategy/ Trading/ Backtest/ Risk/ Monitoring/
 │  │  └─ Tooling/MarketData/        # Rebuild、Export.Parquet、SimNowSmoke
 │  ├─ Clients/
-│  │  ├─ web/                       # Vue 3 + Vite + TypeScript（预留）
+│  │  ├─ web/                       # Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts（预留）
 │  │  ├─ desktop/                   # WPF（预留）
 │  │  └─ cli/                       # CLI（预留）
 │  ├─ Benchmarks/MarketData/        # 性能门禁
@@ -195,7 +195,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 
 ### Clients
 
-- Web：Vue 3 + Vite + TypeScript，使用 OpenAPI 生成类型。
+- Web：Vue 3 + Vite + TypeScript + Naive UI，K 线使用 Lightweight Charts v5，使用 OpenAPI 生成类型。
 - Desktop：.NET 11 WPF。
 - CLI：.NET 11 Console。
 
@@ -236,15 +236,16 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 ## 9. 质量门禁
 
 - Release 构建 0 警告 / 0 错误。
-- 全量测试通过（当前 170 个）。
+- 全量测试通过（当前 187 个）。
 - 性能门禁退出码 0。
-- 架构测试检查中性项目依赖边界、CTP 类型隔离和 Worker 高层 API 约束。
+- 架构测试检查中性项目依赖边界、CTP 类型隔离和 Worker 高层 API 约束；平台架构测试检查跨模块引用、Shared/客户端依赖方向和供应商包隔离。
 - CI 在 `windows-latest` 上执行 restore、build、test 和 benchmark，见
   [.github/workflows/market-data.yml](../.github/workflows/market-data.yml)。
 
 ## 10. 文档
 
 - [文档索引](README.md)
+- [测试规范](testing.md)
 - [平台架构与模块约定](architecture/overview.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 - [MarketData 模块说明](MarketData/README.md)

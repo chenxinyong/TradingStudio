@@ -1,0 +1,6 @@
+# TradingStudio C++ 格式化配置
+# 规范说明见 docs/cpp-coding-standard.md 第 3 节与附录 A。
+BasedOnStyle: Google
+DerivePointerAlignment: false
+PointerAlignment: Left
+ColumnLimit: 100

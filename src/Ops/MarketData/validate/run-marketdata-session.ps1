@@ -56,6 +56,18 @@ param(
     [int]$DashboardPort = 8090,
 
     [Parameter(Mandatory = $false)]
+    [string]$LakeRoot = "C:\MarketData\lake",
+
+    [Parameter(Mandatory = $false)]
+    [string]$LakeCliPath = "",
+
+    [Parameter(Mandatory = $false)]
+    [switch]$SkipArchive,
+
+    [Parameter(Mandatory = $false)]
+    [switch]$AttachExistingWorker,
+
+    [Parameter(Mandatory = $false)]
     [switch]$DryRun
 )
 
@@ -76,6 +88,9 @@ $healthPath = Join-Path $Root "health\worker.json"
 $collectorSummary = Join-Path $evidenceDirectory "summary.md"
 $qualityReport = Join-Path $Root "quality-report.md"
 
+if ([string]::IsNullOrWhiteSpace($LakeCliPath)) {
+    $LakeCliPath = Join-Path $Repo "src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake.Cli\bin\Release\net11.0\win-x64\TradingStudio.MarketData.Lake.Cli.dll"
+}
 $startScript = Join-Path $Repo "src\Ops\MarketData\validate\start-local-collection.ps1"
 $collectorScript = Join-Path $Repo "src\Ops\MarketData\validate\collect-marketdata-evidence.ps1"
 $summaryScript = Join-Path $Repo "src\Ops\MarketData\validate\write-marketdata-summary.ps1"
@@ -146,6 +161,7 @@ function Wait-ForHealthy {
 }
 
 function Start-WorkerLauncher {
+    param([switch]$AllowExistingDatabase)
     Remove-Item $stopPath -Force -ErrorAction SilentlyContinue
     Remove-Item $pidPath -Force -ErrorAction SilentlyContinue
     $out = Join-Path $orchestrationDirectory (
@@ -160,6 +176,9 @@ function Start-WorkerLauncher {
         "-OutputRoot", $Root,
         "-FullMarket"
     )
+    if ($AllowExistingDatabase) {
+        $launcherArgs += "-AllowExistingDatabase"
+    }
     $launcher = Start-Process `
         -FilePath powershell.exe `
         -ArgumentList $launcherArgs `
@@ -254,10 +273,6 @@ function Start-Collector {
 }
 
 function Write-PeriodicSummary {
-    if (-not (Test-Healthy)) {
-        Write-Log "Skipping periodic summary: Worker not healthy."
-        return
-    }
     $name = "summary-" + (Get-Date -Format "HHmmss") + ".md"
     $path = Join-Path $summariesDirectory $name
     try {
@@ -297,6 +312,20 @@ function Get-QualityValue {
     return "n/a"
 }
 
+function Get-QualityResult {
+    if (-not (Test-Path $qualityReport)) {
+        return "n/a"
+    }
+    $text = Get-Content $qualityReport -Raw
+    $match = [regex]::Match(
+        $text,
+        "(?ms)^## Result\s*\r?\n+\s*\*\*(PASS|WARN|FAIL)\*\*")
+    if ($match.Success) {
+        return $match.Groups[1].Value
+    }
+    return "n/a"
+}
+
 function Get-LogCount {
     param([string]$Pattern)
     if (-not (Test-Path $logPath)) {
@@ -316,6 +345,8 @@ function Get-LogCount {
 function Write-SessionReport {
     $summaryResult = Get-SummaryResult
     $qualityExit = $script:qualityExitCode
+    $qualityResult = Get-QualityResult
+    $archiveExit = $script:archiveExitCode
     $health = $null
     if (Test-Path $healthPath) {
         try {
@@ -325,10 +356,16 @@ function Write-SessionReport {
             $health = $null
         }
     }
+    $archiveOk = ($archiveExit -eq 0) -or $SkipArchive
     $result = "FAIL"
     if (($summaryResult -eq "PASS" -or $summaryResult -eq "PASS_EXPECTED_STOP") -and
-        $qualityExit -eq 0) {
-        $result = "PASS"
+        $archiveOk) {
+        if ($qualityResult -eq "PASS") {
+            $result = "PASS"
+        }
+        elseif ($qualityResult -eq "WARN") {
+            $result = "PASS_WITH_WARNINGS"
+        }
     }
 
     $healthText = "n/a"
@@ -358,6 +395,8 @@ function Write-SessionReport {
 - Collector result: $summaryResult
 - Collector exit: $script:collectorExitCode
 - Quality exit: $qualityExit
+- Quality result: $qualityResult
+- Archive exit: $script:archiveExitCode
 - Result: $result
 
 ## Quality
@@ -403,8 +442,75 @@ $healthText
     Write-Log "Session report: $reportPath (result=$result)"
 }
 
+function Resolve-TradingDay {
+    param([string]$SessionMode, [string]$SessionStartAt)
+    $startDate = ([DateTimeOffset]::Parse($SessionStartAt)).Date
+    $calendarPath = Join-Path $Repo "src\Data\Reference\calendars\2026.json"
+    if (-not (Test-Path $calendarPath)) {
+        throw "Trading calendar not found: $calendarPath"
+    }
+    $calendar = [System.IO.File]::ReadAllText(
+        $calendarPath,
+        [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+    $days = @($calendar.tradingDays | ForEach-Object {
+        [datetime]::ParseExact(
+            $_,
+            "yyyy-MM-dd",
+            [System.Globalization.CultureInfo]::InvariantCulture)
+    })
+    if ($SessionMode -eq "Day") {
+        $found = @($days | Where-Object { $_.Date -eq $startDate } | Select-Object -First 1)
+    }
+    else {
+        $found = @($days | Where-Object { $_.Date -gt $startDate } | Sort-Object | Select-Object -First 1)
+    }
+    if ($found.Count -eq 0) {
+        throw "Cannot resolve trading day for $SessionMode session starting $SessionStartAt."
+    }
+    return $found[0].ToString("yyyy-MM-dd")
+}
+
+function Invoke-LiveArchive {
+    if ($SkipArchive) {
+        Write-Log "Live archive skipped by -SkipArchive."
+        return 0
+    }
+    if (-not (Test-Path $LakeCliPath)) {
+        Write-Log "Live archive failed: Lake CLI not found: $LakeCliPath"
+        return 1
+    }
+    try {
+        $tradingDay = Resolve-TradingDay $Mode $StartAt
+        New-Item -ItemType Directory -Path $LakeRoot -Force | Out-Null
+        $archiveStart = ([DateTimeOffset]::Parse($StartAt)).AddMinutes(-5).ToString("O")
+        $archiveEnd = ([DateTimeOffset]::Parse($StopAt)).AddMinutes(10).ToString("O")
+        $archiveOutput = (& dotnet $LakeCliPath archive-live `
+            --database $databasePath `
+            --lake $LakeRoot `
+            --trading-day $tradingDay `
+            --source live `
+            --start $archiveStart `
+            --end $archiveEnd 2>&1 | Out-String).Trim()
+        $archiveExit = $LASTEXITCODE
+        Set-Content `
+            -Path (Join-Path $orchestrationDirectory "archive-console.log") `
+            -Value $archiveOutput `
+            -Encoding UTF8
+        Write-Log "Live archive tradingDay=$tradingDay exit code=$archiveExit"
+        if ($archiveExit -ne 0) {
+            Write-Log "Live archive failed: $archiveOutput"
+        }
+        return $archiveExit
+    }
+    catch {
+        Write-Log "Live archive failed: $($_.Exception.Message)"
+        return 1
+    }
+}
+
 $script:collectorExitCode = $null
 $script:qualityExitCode = $null
+$script:archiveExitCode = $null
 $launcher = $null
 $collector = $null
 $failure = $null
@@ -431,25 +537,54 @@ try {
 
     $start = [DateTimeOffset]::Parse($StartAt)
     $marketOpen = [DateTimeOffset]::Parse($MarketOpenAt)
-    $firstDeadline = $marketOpen.AddMinutes(4)
-    if ([DateTimeOffset]::Now -gt $firstDeadline) {
-        $firstDeadline = [DateTimeOffset]::Now.AddMinutes(4)
-    }
-
-    $launcher = Start-WorkerLauncher
-    if (-not (Wait-ForHealthy $firstDeadline $launcher)) {
-        Write-Log "First Worker start did not become healthy; retrying at market open."
-        Get-Process TradingStudio.MarketData.Worker -ErrorAction SilentlyContinue |
-            Stop-Process -Force -ErrorAction SilentlyContinue
-        if ($null -ne $launcher -and -not $launcher.HasExited) {
-            Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
+    if ($AttachExistingWorker) {
+        Write-Log "Attaching to existing Worker; skipping Worker start."
+        $launcher = $null
+        $attachDeadline = [DateTimeOffset]::Now.AddMinutes(15)
+        if (-not (Wait-ForHealthy $attachDeadline $null)) {
+            throw "Existing Worker did not become healthy by $($attachDeadline.ToString('HH:mm:ss'))."
         }
-        $retryAt = $marketOpen.AddSeconds(10).ToString("O")
-        Wait-Until $retryAt
-        $launcher = Start-WorkerLauncher
-        $retryDeadline = $marketOpen.AddMinutes(10)
-        if (-not (Wait-ForHealthy $retryDeadline $launcher)) {
-            throw "Worker did not become healthy by $($retryDeadline.ToString('HH:mm:ss'))."
+    }
+    else {
+        $startupDeadline = $marketOpen.AddMinutes(8)
+        if ([DateTimeOffset]::Now -gt $startupDeadline) {
+            $startupDeadline = [DateTimeOffset]::Now.AddMinutes(10)
+        }
+
+        $attempt = 0
+        $healthy = $false
+        while (-not $healthy) {
+            $attempt++
+            if ($attempt -gt 1) {
+                Write-Log "Worker start retry attempt $attempt."
+            }
+            if ($attempt -eq 1) {
+                $launcher = Start-WorkerLauncher
+            }
+            else {
+                $launcher = Start-WorkerLauncher -AllowExistingDatabase
+            }
+
+            if (Wait-ForHealthy $startupDeadline $launcher) {
+                $healthy = $true
+                break
+            }
+            if ([DateTimeOffset]::Now -ge $startupDeadline) {
+                break
+            }
+
+            Write-Log "Worker start attempt $attempt exited before healthy; retrying."
+            Get-Process TradingStudio.MarketData.Worker -ErrorAction SilentlyContinue |
+                Stop-Process -Force -ErrorAction SilentlyContinue
+            if ($null -ne $launcher -and -not $launcher.HasExited) {
+                Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
+            }
+            $remaining = ($startupDeadline - [DateTimeOffset]::Now).TotalSeconds
+            $retryDelay = [int][Math]::Min(20, [Math]::Max(1, $remaining))
+            Start-Sleep -Seconds $retryDelay
+        }
+        if (-not $healthy) {
+            throw "Worker did not become healthy by $($startupDeadline.ToString('HH:mm:ss'))."
         }
     }
     Write-Log "Worker is healthy."
@@ -505,11 +640,22 @@ try {
             -Path (Join-Path $orchestrationDirectory "quality-console.log") `
             -Value $qualityOutput `
             -Encoding UTF8
-        Write-Log "Quality checker exit code=$script:qualityExitCode"
+        Write-Log (
+            "Quality checker exit code=$script:qualityExitCode " +
+            "result=$(Get-QualityResult)")
     }
     else {
         Write-Log "Database not found; skipping quality checker."
         $script:qualityExitCode = 1
+    }
+
+    $qualityResult = Get-QualityResult
+    if ($qualityResult -eq "PASS" -or $qualityResult -eq "WARN") {
+        $script:archiveExitCode = Invoke-LiveArchive
+    }
+    else {
+        $script:archiveExitCode = 1
+        Write-Log "Live archive skipped because quality result=$qualityResult."
     }
 
     Write-SessionReport

@@ -67,6 +67,39 @@ public sealed class SubscriptionBatchExecutorTests
     }
 
     [Test]
+    public async Task FailedBatchIsReturnedAndLaterBatchesContinue()
+    {
+        var executed = new List<int>();
+        var batches = new[]
+        {
+            new[] { 1 },
+            new[] { 2 },
+            new[] { 3 }
+        };
+
+        var failed = await SubscriptionBatchExecutor.ExecuteWithResultAsync(
+            batches,
+            (batch, _) =>
+            {
+                executed.Add(batch[0]);
+                if (batch[0] == 2)
+                {
+                    throw new InvalidOperationException("batch failed");
+                }
+
+                return Task.CompletedTask;
+            },
+            TimeSpan.FromMilliseconds(100),
+            CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(executed, Is.EqualTo(new[] { 1, 2, 3 }));
+            Assert.That(failed, Is.EqualTo(new[] { 2 }));
+        });
+    }
+
+    [Test]
     public void RejectsNonPositiveTimeout()
     {
         Assert.ThrowsAsync<ArgumentOutOfRangeException>(

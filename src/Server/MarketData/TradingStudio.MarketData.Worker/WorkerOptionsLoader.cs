@@ -25,10 +25,7 @@ public static class WorkerOptionsLoader
             options.Password,
             Environment.GetEnvironmentVariable("SIMNOW_PASSWORD"),
             local.GetValueOrDefault("password"));
-        var mdFront = First(
-            options.MdFront,
-            Environment.GetEnvironmentVariable("SIMNOW_MD_FRONT"),
-            local.GetValueOrDefault("mdFront"));
+        var mdFronts = ResolveMdFronts(options, loadLocalConfiguration);
         var tdFront = First(
             options.TdFront,
             Environment.GetEnvironmentVariable("SIMNOW_TD_FRONT"),
@@ -38,7 +35,9 @@ public static class WorkerOptionsLoader
             BrokerId = Required("BrokerId", broker),
             UserId = Required("UserId", user),
             Password = Required("Password", password),
-            MarketDataFrontAddress = Required("MdFront", mdFront),
+            MarketDataFrontAddress = Required(
+                "MdFront",
+                mdFronts.FirstOrDefault()),
             TradingFrontAddress = Required("TdFront", tdFront),
             AppId = First(
                 options.AppId,
@@ -51,6 +50,77 @@ public static class WorkerOptionsLoader
         };
         settings.Validate();
         return settings;
+    }
+
+    public static IReadOnlyList<string> ResolveMdFronts(
+        WorkerOptions options,
+        bool loadLocalConfiguration = true)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var local = loadLocalConfiguration
+            ? ReadLocalConfiguration()
+            : [];
+        var fronts = options.MdFronts
+            .Select(front => front.Trim())
+            .Where(front => front.Length > 0)
+            .ToList();
+        if (fronts.Count == 0)
+        {
+            fronts.AddRange(ParseFrontList(
+                Environment.GetEnvironmentVariable("SIMNOW_MD_FRONTS")));
+        }
+
+        if (fronts.Count == 0)
+        {
+            fronts.AddRange(ParseFrontList(
+                local.GetValueOrDefault("mdFronts")));
+        }
+
+        if (fronts.Count == 0)
+        {
+            var single = First(
+                options.MdFront,
+                Environment.GetEnvironmentVariable("SIMNOW_MD_FRONT"),
+                local.GetValueOrDefault("mdFront"));
+            if (!string.IsNullOrWhiteSpace(single))
+            {
+                fronts.Add(single.Trim());
+            }
+        }
+
+        return fronts
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static IEnumerable<string> ParseFrontList(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return [];
+        }
+
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith('['))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<string[]>(trimmed);
+                if (parsed is not null)
+                {
+                    return parsed;
+                }
+            }
+            catch (JsonException)
+            {
+                // 回退到分隔符解析，兼容简单字符串配置。
+            }
+        }
+
+        return trimmed.Split(
+            [';', ','],
+            StringSplitOptions.RemoveEmptyEntries |
+            StringSplitOptions.TrimEntries);
     }
 
     public static string[] NormalizeInstruments(WorkerOptions options)

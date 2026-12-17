@@ -61,6 +61,10 @@ public sealed class MarketDataWorker : BackgroundService
     {
         _options = options.Value;
         _health = health;
+        _health.SetFreshnessPolicy(
+            TimeSpan.FromSeconds(_options.StaleTickGraceSeconds));
+        _health.SetBarFreshnessPolicy(
+            TimeSpan.FromSeconds(_options.BarStaleGraceSeconds));
         _logger = logger;
         _environment = environment;
         _hostApplicationLifetime = hostApplicationLifetime ??
@@ -115,6 +119,12 @@ public sealed class MarketDataWorker : BackgroundService
                 checkpoint ?? 0,
                 eventSequence.Current + 1);
             var settings = WorkerOptionsLoader.CreateCtpSettings(_options);
+            var frontPool = new CtpMdFrontPool(
+                WorkerOptionsLoader.ResolveMdFronts(_options));
+            _logger.LogInformation(
+                "行情前置池：{Count} 个，[Fronts={Fronts}]。",
+                frontPool.Count,
+                string.Join(", ", frontPool.Fronts));
             _logger.LogInformation("CTP 配置：{Settings}", settings);
             var catalog = new InstrumentCatalog();
             _catalog = catalog;
@@ -237,6 +247,7 @@ public sealed class MarketDataWorker : BackgroundService
                 stoppingToken);
             _logger.LogInformation("活跃分钟恢复完成，开始连接行情前置。");
             long lastTickTicks = DateTimeOffset.MinValue.Ticks;
+            long lastReceiveTicks = DateTimeOffset.MinValue.Ticks;
             long eventCount = 0;
             var archiveService = new WorkerArchiveService(
                 _store,
@@ -267,12 +278,22 @@ public sealed class MarketDataWorker : BackgroundService
                     shardIndex);
                 var generation = 0;
                 var controller = new ReconnectController(
-                    () => new CtpMarketDataSession(
-                        settings,
-                        Path.Combine(
-                            flowRoot,
-                            $"md-{shardIndex}-{Interlocked.Increment(ref generation)}"),
-                        catalog,
+                    () =>
+                    {
+                        var sessionGeneration = Interlocked.Increment(
+                            ref generation);
+                        var front = frontPool.GetFront(
+                            shardIndex,
+                            sessionGeneration);
+                        return new CtpMarketDataSession(
+                            settings with
+                            {
+                                MarketDataFrontAddress = front
+                            },
+                            Path.Combine(
+                                flowRoot,
+                                $"md-{shardIndex}-{sessionGeneration}"),
+                            catalog,
                         reason =>
                         {
                             var rejected =
@@ -294,7 +315,8 @@ public sealed class MarketDataWorker : BackgroundService
                         TimeSpan.FromSeconds(
                             _options.SubscriptionTimeoutSeconds),
                         TimeSpan.FromMilliseconds(
-                            _options.SubscriptionBatchIntervalMilliseconds)),
+                            _options.SubscriptionBatchIntervalMilliseconds));
+                    },
                     new ExponentialBackoff(
                         TimeSpan.FromMilliseconds(
                             _options.ReconnectInitialMilliseconds),
@@ -394,9 +416,12 @@ public sealed class MarketDataWorker : BackgroundService
                                 marketEvent.Header.ReceiveTime);
                         }
 
-                        Interlocked.Exchange(
+                        MonotonicTimestamp.UpdateMax(
                             ref lastTickTicks,
                             marketEvent.Header.ExchangeTime.UtcTicks);
+                        MonotonicTimestamp.UpdateMax(
+                            ref lastReceiveTicks,
+                            marketEvent.Header.ReceiveTime.UtcTicks);
                         router.Route(marketEvent);
                     },
                     TimeSpan.FromSeconds(
@@ -528,11 +553,14 @@ public sealed class MarketDataWorker : BackgroundService
                     metrics.Dropped + barMetrics.Dropped);
                 var lastTick = FromUtcTicks(
                     Interlocked.Read(ref lastTickTicks));
+                var lastReceive = FromUtcTicks(
+                    Interlocked.Read(ref lastReceiveTicks));
                 var localNow = DateTimeOffset.Now;
                 var inSession = HasActiveSession(
                     _sessionCalendars,
                     localNow);
                 if (_options.AutoDiscover &&
+                    !inSession &&
                     localNow.UtcTicks - Interlocked.Read(
                         ref _lastUniverseRefreshTicks) >=
                     TimeSpan.FromMinutes(
@@ -578,6 +606,7 @@ public sealed class MarketDataWorker : BackgroundService
                     : 0;
                 var activeSubscriptions = _shardControllers.Values
                     .Sum(controller => controller.ActiveSubscriptionCount);
+                _health.SetInSession(inSession);
                 _health.SetUniverse(
                     activePlan.Count,
                     activeSubscriptions,
@@ -597,7 +626,8 @@ public sealed class MarketDataWorker : BackgroundService
                     metrics.QueueDepth,
                     barMetrics.QueueDepth,
                     lastTick,
-                    _barWriter.LastWrittenBarStart);
+                    _barWriter.LastWrittenBarStart,
+                    lastReceive);
                 _metrics.UpdatePipeline(
                     metrics.QueueDepth,
                     barMetrics.QueueDepth,
@@ -608,11 +638,11 @@ public sealed class MarketDataWorker : BackgroundService
                     _health.ExpectedShardCount,
                     _health.ConnectedShardCount);
                 await _health.WriteAsync(_options.HealthPath, stoppingToken);
-                if (lastTick is { } lastTickValue &&
+                if (lastReceive is { } lastReceiveValue &&
                     staleTickGate.ShouldWarn(
                         localNow,
                         inSession,
-                        lastTickValue,
+                        lastReceiveValue,
                         TimeSpan.FromSeconds(_options.StaleTickGraceSeconds),
                         TimeSpan.FromSeconds(60)))
                 {
@@ -624,8 +654,8 @@ public sealed class MarketDataWorker : BackgroundService
                     {
                         MarketDataLog.StaleTick(
                             _logger,
-                            (int)(localNow - lastTickValue).TotalSeconds,
-                            lastTickValue.ToString(
+                            (int)(localNow - lastReceiveValue).TotalSeconds,
+                            lastReceiveValue.ToString(
                                 "yyyy-MM-dd HH:mm:ss"));
                         Interlocked.Exchange(
                             ref staleTickLoggedTicks,

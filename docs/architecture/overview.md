@@ -13,6 +13,8 @@ TradingStudio 是个人量化交易平台。代码、静态数据、运维脚本
 - 公共编译属性放在 `Directory.Build.props`：可空引用、分析器、确定性构建、警告即错误。
 - AI 默认提供商为 DeepSeek，使用 OpenAI 兼容 Chat Completions；模型、工具白名单和
   预算按 Agent 定义配置。
+- Web 客户端使用 Vue 3 + Vite + TypeScript + Naive UI；K 线等金融时序图表使用
+  TradingView Lightweight Charts v5，界面需保留其署名链接。
 
 ## 目录约定
 
@@ -22,7 +24,7 @@ src/Data/Reference/                               跨模块静态数据（symbol
 src/Data/<Module>/                                模块专属静态数据（可选）
 src/Server/<Module>/TradingStudio.<Module>.*      服务端业务模块
 src/Server/Tooling/                               服务端产品工具
-src/Clients/web/                                  Vue 3 + Vite + TypeScript
+src/Clients/web/                                  Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts
 src/Clients/desktop/TradingStudio.Client.Wpf      .NET 11 WPF
 src/Clients/cli/TradingStudio.Client.Cli          .NET 11 CLI
 src/Benchmarks/<Module>/                          性能门禁
@@ -89,6 +91,10 @@ MarketData 的分层是后续模块的参考：
 8. 新增模块时同步更新 `src/Tests/Server/Architecture` 的平台边界断言。
 9. 仓库内置 NuGet 包放 `src/Packages/`，通过根目录 `NuGet.config` 引用，不在模块内复制。
 
+以上平台规则中可静态检查的部分由
+[`PlatformArchitectureTests`](../../src/Tests/Server/Architecture/TradingStudio.Architecture.Tests/PlatformArchitectureTests.cs)
+强制检查。
+
 ## MarketData 数据流
 
 ```text
@@ -121,7 +127,7 @@ SignalR。Worker 进程内托管 API，避免两个进程同时打开同一个 D
 ## 质量门禁
 
 - `dotnet build TradingStudio.sln -c Release`：0 警告、0 错误。
-- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 170 个）。
+- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 187 个）。
 - `src/Benchmarks/MarketData`：性能门禁退出码 0。
 - CI 在 `windows-latest` 上执行上述步骤，见
   [`.github/workflows/market-data.yml`](../../.github/workflows/market-data.yml)。

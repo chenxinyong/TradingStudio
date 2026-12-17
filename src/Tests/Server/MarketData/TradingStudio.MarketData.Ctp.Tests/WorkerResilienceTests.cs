@@ -65,6 +65,150 @@ public sealed class WorkerResilienceTests
     }
 
     [Test]
+    public void HealthRequiresFreshTickDuringSession()
+    {
+        var health = new WorkerHealth();
+        health.SetFreshnessPolicy(TimeSpan.FromSeconds(60));
+        health.SetExpectedShardCount(1);
+        health.SetConnection(new(
+            SessionConnectionState.Connected,
+            DateTimeOffset.UtcNow));
+        health.SetUniverse(10, 10, 10, 0, 0);
+        health.SetInSession(true);
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            DateTimeOffset.UtcNow.AddMinutes(-2),
+            null);
+        Assert.That(health.IsHealthy, Is.False);
+
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            DateTimeOffset.UtcNow,
+            null);
+        Assert.That(health.IsHealthy, Is.True);
+
+        health.SetInSession(false);
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            DateTimeOffset.UtcNow.AddMinutes(-2),
+            null);
+        Assert.That(health.IsHealthy, Is.True);
+    }
+
+    [Test]
+    public void LateOlderTimestampsDoNotRegressHealthFreshness()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var health = new WorkerHealth();
+        health.SetFreshnessPolicy(TimeSpan.FromSeconds(60));
+        health.SetBarFreshnessPolicy(TimeSpan.FromSeconds(120));
+        health.SetExpectedShardCount(1);
+        health.SetConnection(new(
+            SessionConnectionState.Connected,
+            now));
+        health.SetUniverse(10, 10, 10, 0, 0);
+        health.SetInSession(true, now.AddMinutes(-10));
+        health.SetPipeline(10, 0, 0, now, now, now);
+        Assert.That(health.IsHealthy, Is.True);
+
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            now.AddMinutes(-5),
+            now.AddMinutes(-5),
+            now.AddMinutes(-5));
+        Assert.That(health.IsHealthy, Is.True);
+    }
+
+    [Test]
+    public void MonotonicTimestampNeverMovesBackward()
+    {
+        long value = 100;
+        MonotonicTimestamp.UpdateMax(ref value, 200);
+        MonotonicTimestamp.UpdateMax(ref value, 150);
+
+        Assert.That(value, Is.EqualTo(200));
+    }
+
+    [Test]
+    public void HealthRequiresFreshBarDuringSession()
+    {
+        var health = new WorkerHealth();
+        health.SetFreshnessPolicy(TimeSpan.FromSeconds(60));
+        health.SetBarFreshnessPolicy(TimeSpan.FromSeconds(120));
+        health.SetExpectedShardCount(1);
+        health.SetConnection(new(
+            SessionConnectionState.Connected,
+            DateTimeOffset.UtcNow));
+        health.SetUniverse(10, 10, 10, 0, 0);
+        health.SetInSession(true, DateTimeOffset.UtcNow.AddMinutes(-10));
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow.AddMinutes(-5));
+        Assert.That(health.IsHealthy, Is.False);
+
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            DateTimeOffset.UtcNow,
+            DateTimeOffset.UtcNow);
+        Assert.That(health.IsHealthy, Is.True);
+    }
+
+    [Test]
+    public void BarFreshnessMeasuresFromBarEnd()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var health = new WorkerHealth();
+        health.SetFreshnessPolicy(TimeSpan.FromSeconds(60));
+        health.SetBarFreshnessPolicy(TimeSpan.FromSeconds(120));
+        health.SetExpectedShardCount(1);
+        health.SetConnection(new(
+            SessionConnectionState.Connected,
+            now));
+        health.SetUniverse(10, 10, 10, 0, 0);
+        health.SetInSession(true, now.AddMinutes(-10));
+
+        // 分钟线开始时间约在 2 分钟前：从 Start 计算已超过 120 秒，
+        // 但从 End 计算仅约 70 秒，不应在整分钟边界误报 staleBar。
+        health.SetPipeline(
+            10,
+            0,
+            0,
+            now,
+            now.AddMinutes(-2).AddSeconds(-10));
+        Assert.That(health.IsHealthy, Is.True);
+
+        var staleHealth = new WorkerHealth();
+        staleHealth.SetFreshnessPolicy(TimeSpan.FromSeconds(60));
+        staleHealth.SetBarFreshnessPolicy(TimeSpan.FromSeconds(120));
+        staleHealth.SetExpectedShardCount(1);
+        staleHealth.SetConnection(new(
+            SessionConnectionState.Connected,
+            now));
+        staleHealth.SetUniverse(10, 10, 10, 0, 0);
+        staleHealth.SetInSession(true, now.AddMinutes(-10));
+        staleHealth.SetPipeline(
+            10,
+            0,
+            0,
+            now,
+            now.AddMinutes(-4));
+        Assert.That(staleHealth.IsHealthy, Is.False);
+    }
+
+    [Test]
     public void ReportsFailureForProcessExitCode()
     {
         var health = new WorkerHealth();

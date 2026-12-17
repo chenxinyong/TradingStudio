@@ -31,6 +31,47 @@ public sealed class WorkerOptionsTests
     }
 
     [Test]
+    public void ResolvesDeduplicatedMdFrontPool()
+    {
+        var options = new WorkerOptions
+        {
+            DatabasePath = "market.duckdb",
+            HealthPath = "health.json",
+            BrokerId = "9999",
+            UserId = "user",
+            Password = "secret",
+            MdFronts =
+            [
+                " tcp://md-a.example:18000 ",
+                "tcp://md-b.example:18000",
+                "TCP://MD-A.EXAMPLE:18000"
+            ],
+            TdFront = "tcp://td.example:19000"
+        };
+
+        var fronts = WorkerOptionsLoader.ResolveMdFronts(
+            options,
+            loadLocalConfiguration: false);
+        var settings = WorkerOptionsLoader.CreateCtpSettings(
+            options,
+            loadLocalConfiguration: false);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                fronts,
+                Is.EqualTo(new[]
+                {
+                    "tcp://md-a.example:18000",
+                    "tcp://md-b.example:18000"
+                }));
+            Assert.That(
+                settings.MarketDataFrontAddress,
+                Is.EqualTo("tcp://md-a.example:18000"));
+        });
+    }
+
+    [Test]
     public void NormalizesConfiguredInstruments()
     {
         var instruments = WorkerOptionsLoader.NormalizeInstruments(new WorkerOptions

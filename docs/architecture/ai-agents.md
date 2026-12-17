@@ -159,7 +159,9 @@ Agents.Host
 
 ## 9. 客户端集成
 
-- Web：研究/复盘报告、AI 问答、策略提案和审批队列。
+- Web：研究/复盘报告、AI 问答、策略提案和审批队列。界面组件使用 Naive UI，
+  时序图表（K 线、净值等）使用 Lightweight Charts；AI 输出的图表 block 只下发
+  类型化描述，由前端取数并渲染，不允许模型输出 HTML、脚本或图表配置。
 - WPF：交易助手面板、盘前检查、订单提案和人工确认。
 - CLI：批量研究、报告生成、回测解释和运维查询。
 - 客户端只与 `Agents.Host` 通信；流式响应使用 HTTP streaming 或独立 SignalR Hub。

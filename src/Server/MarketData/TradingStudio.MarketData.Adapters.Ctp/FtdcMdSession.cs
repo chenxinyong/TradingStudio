@@ -146,6 +146,25 @@ public sealed class FtdcMdSession : IDisposable
         IReadOnlyCollection<string> instrumentIds,
         CancellationToken cancellationToken)
     {
+        var failed = await SubscribeForAcknowledgmentWithResultAsync(
+            instrumentIds,
+            cancellationToken);
+        if (failed.Count > 0)
+        {
+            throw new TimeoutException(
+                $"行情订阅失败或超时（{_subscriptionTimeout}，" +
+                $"{failed.Count} 个合约）。");
+        }
+    }
+
+    /// <summary>
+    /// 批量订阅并返回未确认的合约。单个批次超时只影响该批次，
+    /// 已确认的批次和会话保持可用。
+    /// </summary>
+    public async ValueTask<IReadOnlyList<string>> SubscribeForAcknowledgmentWithResultAsync(
+        IReadOnlyCollection<string> instrumentIds,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(instrumentIds);
         if (!_login.Task.IsCompletedSuccessfully)
         {
@@ -173,57 +192,52 @@ public sealed class FtdcMdSession : IDisposable
 
         if (requested.Count == 0)
         {
-            return;
+            return Array.Empty<string>();
         }
 
-        try
-        {
-            await SubscriptionBatchExecutor.ExecuteAsync(
-                requested.Chunk(_maxSubscriptionBatchSize),
-                async (batch, token) =>
+        var failed = await SubscriptionBatchExecutor.ExecuteWithResultAsync(
+            requested.Chunk(_maxSubscriptionBatchSize),
+            async (batch, token) =>
+            {
+                var completions = batch
+                    .Select(instrumentId => _subscriptions[instrumentId])
+                    .ToArray();
+                var result = _adapter.SubscribeMarketData(batch);
+                if (result != 0)
                 {
-                    var completions = batch
-                        .Select(instrumentId => _subscriptions[instrumentId])
-                        .ToArray();
-                    var result = _adapter.SubscribeMarketData(batch);
-                    if (result != 0)
+                    foreach (var instrumentId in batch)
                     {
-                        foreach (var instrumentId in batch)
-                        {
-                            _subscriptions.TryRemove(instrumentId, out _);
-                        }
-
-                        throw new InvalidOperationException(
-                            $"行情订阅请求返回错误码 {result}" +
-                            $"（{batch.Length} 个合约）。");
+                        _subscriptions.TryRemove(instrumentId, out _);
                     }
 
-                    await Task.WhenAll(
-                        completions.Select(completion => completion.Task))
-                        .WaitAsync(token);
-                },
-                _subscriptionTimeout,
-                cancellationToken,
-                _subscriptionBatchDelay);
-        }
-        catch (OperationCanceledException) when (
-            !cancellationToken.IsCancellationRequested)
+                    throw new InvalidOperationException(
+                        $"行情订阅请求返回错误码 {result}" +
+                        $"（{batch.Length} 个合约）。");
+                }
+
+                await Task.WhenAll(
+                    completions.Select(completion => completion.Task))
+                    .WaitAsync(token);
+            },
+            _subscriptionTimeout,
+            cancellationToken,
+            _subscriptionBatchDelay);
+
+        if (failed.Count > 0)
         {
             var exception = new TimeoutException(
-                $"行情订阅超时（{_subscriptionTimeout}，" +
-                $"{requested.Count} 个合约）。");
-            foreach (var instrumentId in requested)
+                $"行情订阅失败或超时（{_subscriptionTimeout}，" +
+                $"{failed.Count} 个合约）。");
+            foreach (var instrumentId in failed)
             {
-                if (_subscriptions.TryRemove(
-                    instrumentId,
-                    out var completion))
+                if (_subscriptions.TryRemove(instrumentId, out var completion))
                 {
                     completion.TrySetException(exception);
                 }
             }
-
-            throw exception;
         }
+
+        return failed;
     }
 
     public ValueTask UnsubscribeForAcknowledgmentAsync(

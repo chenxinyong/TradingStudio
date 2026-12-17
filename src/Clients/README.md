@@ -5,7 +5,7 @@ TradingStudio 的三个客户端统一放在 `src/Clients/`，只通过 HTTP、S
 
 | 客户端 | 目录 | 技术栈 | 主要用途 |
 | --- | --- | --- | --- |
-| Web | `src/Clients/web/` | Vue 3 + Vite + TypeScript | 行情看板、监控、策略与回测结果展示 |
+| Web | `src/Clients/web/` | Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts | 行情看板、监控、策略与回测结果展示 |
 | Desktop | `src/Clients/desktop/` | .NET 11 + WPF | 交易终端、盘口与委托管理 |
 | CLI | `src/Clients/cli/` | .NET 11 Console | 数据维护、脚本化操作、自动化任务 |
 

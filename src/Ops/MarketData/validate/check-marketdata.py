@@ -53,7 +53,7 @@ def build_report(database, start, end, metrics):
         "- `OutOfOrder` counts per-instrument snapshot sequences that do not increase.")
     lines.append(
         "- `ReceiveBeforeExchange` counts events whose receive time is more than "
-        "one second before exchange time.")
+        "two seconds before exchange time (allows small exchange/local clock skew).")
     lines.append(
         "- `BarsComplete`/`BarsGap` are for `market_bars_1m` in the same range.")
     lines.append("")
@@ -144,7 +144,7 @@ def main():
             "SELECT COUNT(*) FROM market_raw_events "
             "WHERE exchange_time >= CAST(? AS TIMESTAMPTZ) "
             "AND exchange_time < CAST(? AS TIMESTAMPTZ) "
-            "AND receive_time < exchange_time - INTERVAL 1 SECOND",
+            "AND receive_time < exchange_time - INTERVAL 2 SECOND",
             params)
 
         min_exchange, max_exchange, min_receive, max_receive = conn.execute(
@@ -210,7 +210,7 @@ def main():
             if missing_state:
                 warnings.append("Snapshots without InstrumentState detected.")
             if receive_before:
-                warnings.append("Receive time precedes exchange time by >1s.")
+                warnings.append("Receive time precedes exchange time by >2s.")
             if bars_table and bars_total == 0:
                 warnings.append("No 1m bars in the requested range.")
             if warnings:
@@ -238,7 +238,11 @@ def main():
             print(report)
 
         print(f"Result: {result}")
-        return 0 if result == "PASS" else 2
+        if result == "PASS":
+            return 0
+        if result == "WARN":
+            return 2
+        return 1
     finally:
         conn.close()
 

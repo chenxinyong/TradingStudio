@@ -73,6 +73,42 @@ public sealed class ReconnectControllerTests
     }
 
     [Test]
+    public async Task PartialSubscriptionFailureKeepsSessionConnected()
+    {
+        var session = new FakeSession(
+            failAfterConnect: false,
+            failedSubscriptions: ["M2701"]);
+        var factoryCalls = 0;
+        await using var controller = new ReconnectController(
+            () =>
+            {
+                factoryCalls++;
+                return session;
+            },
+            new ExponentialBackoff(
+                TimeSpan.FromMilliseconds(1),
+                TimeSpan.FromMilliseconds(2),
+                new Random(1)));
+        controller.AddSubscription("RB2701");
+        controller.AddSubscription("M2701");
+
+        await controller.StartAsync(CancellationToken.None);
+        await session.Connected.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(
+            () => controller.ActiveSubscriptionCount == 1,
+            TimeSpan.FromSeconds(3));
+        var activeCount = controller.ActiveSubscriptionCount;
+        await controller.StopAsync();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(factoryCalls, Is.EqualTo(1));
+            Assert.That(session.Subscriptions, Is.EquivalentTo(["RB2701"]));
+            Assert.That(activeCount, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
     public void ExponentialBackoffIsBounded()
     {
         var backoff = new ExponentialBackoff(
@@ -150,18 +186,32 @@ public sealed class ReconnectControllerTests
                 DataQuality.Complete),
             new TradeEvent(1m, 1, 1, 1m, TradeDirection.Unknown));
 
+    private static async Task WaitUntilAsync(
+        Func<bool> condition,
+        TimeSpan timeout)
+    {
+        using var cts = new CancellationTokenSource(timeout);
+        while (!condition())
+        {
+            await Task.Delay(20, cts.Token);
+        }
+    }
+
     private sealed class FakeSession : IMarketDataSession
     {
         private readonly bool _failAfterConnect;
         private readonly IReadOnlyList<MarketDataEnvelope> _events;
+        private readonly IReadOnlyCollection<string> _failedSubscriptions;
         private readonly CancellationTokenSource _read = new();
 
         public FakeSession(
             bool failAfterConnect,
-            IReadOnlyList<MarketDataEnvelope>? events = null)
+            IReadOnlyList<MarketDataEnvelope>? events = null,
+            IReadOnlyCollection<string>? failedSubscriptions = null)
         {
             _failAfterConnect = failAfterConnect;
             _events = events ?? [];
+            _failedSubscriptions = failedSubscriptions ?? [];
         }
 
         public List<string> Subscriptions { get; } = [];
@@ -194,6 +244,27 @@ public sealed class ReconnectControllerTests
             }
 
             return ValueTask.CompletedTask;
+        }
+
+        public async ValueTask<IReadOnlyList<string>> SubscribeManyWithResultAsync(
+            IReadOnlyCollection<string> instrumentIds,
+            CancellationToken cancellationToken)
+        {
+            var failed = new List<string>();
+            foreach (var instrumentId in instrumentIds)
+            {
+                if (_failedSubscriptions.Contains(
+                    instrumentId,
+                    StringComparer.OrdinalIgnoreCase))
+                {
+                    failed.Add(instrumentId);
+                    continue;
+                }
+
+                await SubscribeAsync(instrumentId, cancellationToken);
+            }
+
+            return failed;
         }
 
         public ValueTask UnsubscribeAsync(

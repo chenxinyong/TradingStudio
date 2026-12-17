@@ -1,11 +1,15 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using TradingStudio.MarketData.Abstractions;
+using TradingStudio.MarketData.Core;
 
 namespace TradingStudio.MarketData.Worker;
 
 public sealed class WorkerHealth
 {
+    private static readonly long BarIntervalTicks =
+        TimeSpan.FromMinutes(1).Ticks;
+
     private int _state = (int)SessionConnectionState.Stopped;
     private Exception? _failure;
     private long _checkpoint;
@@ -15,6 +19,7 @@ public sealed class WorkerHealth
     private int _rawQueueDepth;
     private int _barQueueDepth;
     private long _lastTickTicks = DateTimeOffset.MinValue.Ticks;
+    private long _lastReceiveTicks = DateTimeOffset.MinValue.Ticks;
     private long _lastBarTicks = DateTimeOffset.MinValue.Ticks;
     private long _reconnects;
     private long _rejectedSnapshots;
@@ -27,6 +32,12 @@ public sealed class WorkerHealth
     private int _receivingInstruments;
     private int _staleInstruments;
     private int _missingInstruments;
+    private int _inSession;
+    private long _inSessionSinceTicks;
+    private long _staleThresholdTicks =
+        TimeSpan.FromSeconds(60).Ticks;
+    private long _barStaleThresholdTicks =
+        TimeSpan.FromSeconds(120).Ticks;
 
     public void SetExpectedShardCount(int count)
     {
@@ -64,21 +75,29 @@ public sealed class WorkerHealth
         int rawQueueDepth,
         int barQueueDepth,
         DateTimeOffset? lastTick,
-        DateTimeOffset? lastBar)
+        DateTimeOffset? lastBar,
+        DateTimeOffset? lastReceive = null)
     {
         Interlocked.Exchange(ref _activeInstruments, activeInstruments);
         Interlocked.Exchange(ref _rawQueueDepth, rawQueueDepth);
         Interlocked.Exchange(ref _barQueueDepth, barQueueDepth);
         if (lastTick.HasValue)
         {
-            Interlocked.Exchange(
-                ref _lastTickTicks,
-                lastTick.Value.UtcTicks);
+            var ticks = lastTick.Value.UtcTicks;
+            MonotonicTimestamp.UpdateMax(ref _lastTickTicks, ticks);
+            MonotonicTimestamp.UpdateMax(ref _lastReceiveTicks, ticks);
+        }
+
+        if (lastReceive.HasValue)
+        {
+            MonotonicTimestamp.UpdateMax(
+                ref _lastReceiveTicks,
+                lastReceive.Value.UtcTicks);
         }
 
         if (lastBar.HasValue)
         {
-            Interlocked.Exchange(
+            MonotonicTimestamp.UpdateMax(
                 ref _lastBarTicks,
                 lastBar.Value.UtcTicks);
         }
@@ -97,7 +116,51 @@ public sealed class WorkerHealth
         Volatile.Read(ref _failure) is null &&
         Interlocked.Read(ref _dropped) == 0 &&
         Volatile.Read(ref _activeSubscriptions) >=
-            Volatile.Read(ref _desiredSubscriptions);
+            Volatile.Read(ref _desiredSubscriptions) &&
+        (Volatile.Read(ref _inSession) == 0 ||
+            (IsFreshTick && IsFreshBar));
+
+    public void SetInSession(bool inSession, DateTimeOffset? at = null)
+    {
+        if (inSession)
+        {
+            if (Interlocked.Exchange(ref _inSession, 1) == 0)
+            {
+                Interlocked.Exchange(
+                    ref _inSessionSinceTicks,
+                    (at ?? DateTimeOffset.UtcNow).UtcTicks);
+            }
+
+            return;
+        }
+
+        Volatile.Write(ref _inSession, 0);
+        Interlocked.Exchange(ref _inSessionSinceTicks, 0);
+    }
+
+    public void SetFreshnessPolicy(TimeSpan staleThreshold)
+    {
+        if (staleThreshold < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(staleThreshold));
+        }
+
+        Interlocked.Exchange(
+            ref _staleThresholdTicks,
+            staleThreshold.Ticks);
+    }
+
+    public void SetBarFreshnessPolicy(TimeSpan staleThreshold)
+    {
+        if (staleThreshold < TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(staleThreshold));
+        }
+
+        Interlocked.Exchange(
+            ref _barStaleThresholdTicks,
+            staleThreshold.Ticks);
+    }
 
     public bool HasFailure => Volatile.Read(ref _failure) is not null;
 
@@ -137,10 +200,48 @@ public sealed class WorkerHealth
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var lastTickTicks = Interlocked.Read(ref _lastTickTicks);
+        var lastReceiveTicks = Interlocked.Read(ref _lastReceiveTicks);
+        var lastBarTicks = Interlocked.Read(ref _lastBarTicks);
+        var inSession = Volatile.Read(ref _inSession) != 0;
+        var degradedReasons = new List<string>();
+        if (!IsConnected)
+        {
+            degradedReasons.Add("disconnected");
+        }
+
+        if (Volatile.Read(ref _failure) is not null)
+        {
+            degradedReasons.Add("failure");
+        }
+
+        if (Interlocked.Read(ref _dropped) != 0)
+        {
+            degradedReasons.Add("dropped");
+        }
+
+        if (Volatile.Read(ref _activeSubscriptions) <
+            Volatile.Read(ref _desiredSubscriptions))
+        {
+            degradedReasons.Add("subscriptions");
+        }
+
+        if (inSession && !IsFreshTick)
+        {
+            degradedReasons.Add("staleTick");
+        }
+
+        if (inSession && !IsFreshBar)
+        {
+            degradedReasons.Add("staleBar");
+        }
+
         var payload = new
         {
             state = ((SessionConnectionState)Volatile.Read(ref _state)).ToString(),
             healthy = IsHealthy,
+            inSession,
+            degradedReasons,
             checkpoint = Interlocked.Read(ref _checkpoint),
             written = Interlocked.Read(ref _written),
             dropped = Interlocked.Read(ref _dropped),
@@ -155,10 +256,33 @@ public sealed class WorkerHealth
             reconnects = Interlocked.Read(ref _reconnects),
             rejectedSnapshots = Interlocked.Read(ref _rejectedSnapshots),
             connectionReason = Volatile.Read(ref _connectionReason),
-            lastTickAt = ToDateTimeOffset(
-                Interlocked.Read(ref _lastTickTicks)),
-            lastBarAt = ToDateTimeOffset(
-                Interlocked.Read(ref _lastBarTicks)),
+            lastTickAt = ToDateTimeOffset(lastTickTicks),
+            lastTickAgeSeconds = lastTickTicks == DateTimeOffset.MinValue.Ticks
+                ? (double?)null
+                : Math.Round(
+                    (DateTimeOffset.UtcNow -
+                        new DateTimeOffset(lastTickTicks, TimeSpan.Zero))
+                    .TotalSeconds,
+                    3),
+            lastReceiveAt = ToDateTimeOffset(lastReceiveTicks),
+            lastReceiveAgeSeconds =
+                lastReceiveTicks == DateTimeOffset.MinValue.Ticks
+                    ? (double?)null
+                    : Math.Round(
+                        (DateTimeOffset.UtcNow -
+                            new DateTimeOffset(
+                                lastReceiveTicks,
+                                TimeSpan.Zero))
+                        .TotalSeconds,
+                        3),
+            lastBarAt = ToDateTimeOffset(lastBarTicks),
+            lastBarAgeSeconds = lastBarTicks == DateTimeOffset.MinValue.Ticks
+                ? (double?)null
+                : Math.Round(
+                    (DateTimeOffset.UtcNow -
+                        new DateTimeOffset(lastBarTicks, TimeSpan.Zero))
+                    .TotalSeconds,
+                    3),
             lastArchivedDay = ToDateOnly(
                 Volatile.Read(ref _lastArchivedDayNumber)),
             failure = Volatile.Read(ref _failure)?.Message,
@@ -181,6 +305,55 @@ public sealed class WorkerHealth
 
     private static DateOnly? ToDateOnly(int dayNumber) =>
         dayNumber == 0 ? null : DateOnly.FromDayNumber(dayNumber);
+
+    private bool IsFreshTick
+    {
+        get
+        {
+            var ticks = Interlocked.Read(ref _lastReceiveTicks);
+            if (ticks == DateTimeOffset.MinValue.Ticks)
+            {
+                ticks = Interlocked.Read(ref _lastTickTicks);
+            }
+
+            if (ticks == DateTimeOffset.MinValue.Ticks)
+            {
+                return false;
+            }
+
+            var age = DateTimeOffset.UtcNow -
+                new DateTimeOffset(ticks, TimeSpan.Zero);
+            return age <= TimeSpan.FromTicks(
+                Interlocked.Read(ref _staleThresholdTicks));
+        }
+    }
+
+    private bool IsFreshBar
+    {
+        get
+        {
+            var now = DateTimeOffset.UtcNow;
+            var threshold = TimeSpan.FromTicks(
+                Interlocked.Read(ref _barStaleThresholdTicks));
+            var ticks = Interlocked.Read(ref _lastBarTicks);
+            var sessionSince = Interlocked.Read(ref _inSessionSinceTicks);
+            if (ticks == DateTimeOffset.MinValue.Ticks ||
+                (sessionSince > 0 && ticks < sessionSince))
+            {
+                // 新交易时段尚未写出第一根 bar 时，给一个宽限窗口。
+                return sessionSince > 0 &&
+                    now - new DateTimeOffset(sessionSince, TimeSpan.Zero) <=
+                    threshold;
+            }
+
+            // _lastBarTicks 记录的是分钟线的开始时间；该分钟线覆盖
+            // [Start, Start + 1min)，因此新鲜度从结束时间开始计算，
+            // 避免整分钟边界上恰好达到阈值造成瞬时 staleBar。
+            var barEndTicks = ticks + BarIntervalTicks;
+            return now - new DateTimeOffset(barEndTicks, TimeSpan.Zero) <=
+                threshold;
+        }
+    }
 
     private bool IsConnected
     {
