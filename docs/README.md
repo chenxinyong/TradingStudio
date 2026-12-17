@@ -14,6 +14,7 @@
 
 ## Agents
 
+- [企业级智能体开发实践：C# 15、.NET 11、微软 AI 技术栈与 Claude Code](enterprise-agent-best-practices.md)
 - [Agents 模块说明](../src/Server/Agents/README.md)
 - [Agent 定义与提示词](../src/Server/Agents/Definitions/README.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
