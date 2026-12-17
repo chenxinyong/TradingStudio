@@ -10,6 +10,7 @@
 ## 架构
 
 - [平台架构与模块约定](architecture/overview.md)
+- [量化交易引擎设计 V1.0（提案）](architecture/trading-engine.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 
 ## Agents
