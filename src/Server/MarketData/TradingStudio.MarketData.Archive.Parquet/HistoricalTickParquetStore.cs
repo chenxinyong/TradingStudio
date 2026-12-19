@@ -70,16 +70,40 @@ public sealed class HistoricalTickParquetStore
 
         var normalizedSource = source.Trim();
         var normalizedExchange = exchange.Trim().ToUpperInvariant();
-        var ordered = rows
-            .OrderBy(row => row.InstrumentId)
-            .ThenBy(row => row.ExchangeTimeUtc)
-            .ThenBy(row => row.Sequence)
-            .ToArray();
         var relativePath = RelativePath(
             normalizedSource,
             normalizedExchange,
             tradingDay);
         var path = Resolve(relativePath);
+
+        // 同一交易日可能包含夜盘和日盘两个采集会话（例如 source=live），
+        // 写入前与已有分区合并而不是覆盖；同一 (instrument, exchange_time,
+        // sequence) 视为同一快照，重复写入以最新数据为准。
+        IReadOnlyCollection<HistoricalTickRow> merged = rows;
+        if (File.Exists(path))
+        {
+            var existing = await ReadAsync(relativePath, cancellationToken);
+            var byKey = new Dictionary<
+                (long InstrumentId, DateTime ExchangeTimeUtc, long Sequence),
+                HistoricalTickRow>(existing.Count + rows.Count);
+            foreach (var row in existing)
+            {
+                byKey[RowKey(row)] = row;
+            }
+
+            foreach (var row in rows)
+            {
+                byKey[RowKey(row)] = row;
+            }
+
+            merged = byKey.Values.ToArray();
+        }
+
+        var ordered = merged
+            .OrderBy(row => row.InstrumentId)
+            .ThenBy(row => row.ExchangeTimeUtc)
+            .ThenBy(row => row.Sequence)
+            .ToArray();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = path + ".tmp";
         var metadata = new Dictionary<string, string>
@@ -157,6 +181,10 @@ public sealed class HistoricalTickParquetStore
             entry.Sha256,
             StringComparison.OrdinalIgnoreCase);
     }
+
+    private static (long InstrumentId, DateTime ExchangeTimeUtc, long Sequence)
+        RowKey(HistoricalTickRow row) =>
+        (row.InstrumentId, row.ExchangeTimeUtc, row.Sequence);
 
     private static async ValueTask<string> HashAsync(
         string path,

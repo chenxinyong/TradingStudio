@@ -19,6 +19,7 @@
 
 ## Agents
 
+- [使用 Claude Code 开发 C# 15 / .NET 11 企业级 AI 应用：工程实践指南](claude-code-engineering.md)
 - [企业级智能体开发实践：C# 15、.NET 11、微软 AI 技术栈与 Claude Code](enterprise-agent-best-practices.md)
 - [Claude Code 项目约定](../CLAUDE.md)
 - [Claude Code 学习手册](claude-code-handbook.md)

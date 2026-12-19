@@ -143,7 +143,10 @@ internal sealed class JinshuyuanImporter
                             continue;
                         }
 
-                        var rows = new List<HistoricalTickRow>();
+                        var candidateFiles = new List<(
+                            string Path,
+                            ResolvedContract Contract,
+                            string SourceSymbol)>();
                         foreach (var file in exchangeGroup.Value
                             .OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
                         {
@@ -168,11 +171,35 @@ internal sealed class JinshuyuanImporter
                                 exchange,
                                 sourceSymbol,
                                 tradingDay);
-                            var parsed = JinshuyuanCsvParser.ParseFile(
-                                file,
-                                tradingDay,
-                                contract,
-                                sourceSymbol);
+                            candidateFiles.Add((file, contract, sourceSymbol));
+                        }
+
+                        var parsedFiles =
+                            new IReadOnlyList<HistoricalTickRow>[candidateFiles.Count];
+                        var parallelOptions = new ParallelOptions
+                        {
+                            CancellationToken = cancellationToken,
+                            MaxDegreeOfParallelism = Math.Min(
+                                Environment.ProcessorCount,
+                                8)
+                        };
+                        Parallel.For(
+                            0,
+                            candidateFiles.Count,
+                            parallelOptions,
+                            index =>
+                            {
+                                var candidate = candidateFiles[index];
+                                parsedFiles[index] = JinshuyuanCsvParser.ParseFile(
+                                    candidate.Path,
+                                    tradingDay,
+                                    candidate.Contract,
+                                    candidate.SourceSymbol);
+                            });
+                        var rows = new List<HistoricalTickRow>(
+                            parsedFiles.Sum(parsed => parsed.Count));
+                        foreach (var parsed in parsedFiles)
+                        {
                             rows.AddRange(parsed);
                         }
 

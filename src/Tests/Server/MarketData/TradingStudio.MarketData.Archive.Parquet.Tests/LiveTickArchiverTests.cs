@@ -103,6 +103,50 @@ public sealed class LiveTickArchiverTests
             Is.True);
     }
 
+    [Test]
+    public async Task WriteAsyncMergesExistingPartitionRows()
+    {
+        var store = new HistoricalTickParquetStore(_root);
+        var day = new DateOnly(2026, 12, 17);
+        var nightRow = TestRow(1, 42, day, new DateTime(
+            2026, 12, 16, 13, 0, 0, DateTimeKind.Utc));
+        var dayRow = TestRow(2, 42, day, new DateTime(
+            2026, 12, 17, 5, 0, 0, DateTimeKind.Utc));
+
+        await store.WriteAsync("live", "SHFE", day, [nightRow]);
+        var entry = await store.WriteAsync("live", "SHFE", day, [dayRow]);
+
+        var rows = await store.ReadAsync(entry.RelativePath);
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.RowCount, Is.EqualTo(2));
+            Assert.That(rows, Has.Count.EqualTo(2));
+            Assert.That(rows[0].Sequence, Is.EqualTo(1));
+            Assert.That(rows[1].Sequence, Is.EqualTo(2));
+        });
+        Assert.That(await store.VerifyAsync(entry), Is.True);
+    }
+
+    private static HistoricalTickRow TestRow(
+        long sequence,
+        long instrumentId,
+        DateOnly tradingDay,
+        DateTime exchangeTimeUtc) =>
+        new()
+        {
+            InstrumentId = instrumentId,
+            TradingDay = tradingDay.ToString("yyyy-MM-dd"),
+            BusinessDate = tradingDay.ToString("yyyy-MM-dd"),
+            Exchange = "SHFE",
+            Product = "RB",
+            Symbol = "RB2701",
+            SourceSymbol = "rb2701",
+            Source = "live",
+            Sequence = sequence,
+            ExchangeTimeUtc = exchangeTimeUtc,
+            ReceiveTimeUtc = exchangeTimeUtc.AddMilliseconds(20)
+        };
+
     private RawMarketDataRecord Record(
         DateTimeOffset time,
         long sequence,
