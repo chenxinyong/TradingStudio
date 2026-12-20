@@ -114,13 +114,23 @@ public sealed class CtpMarketEventNormalizer
     {
         if (TryDecimal(snapshot.LastPrice, out var price))
         {
+            decimal? turnover = null;
+            if (TryNonNegativeDecimal(snapshot.CumulativeTurnover, out var parsedTurnover))
+            {
+                turnover = parsedTurnover;
+            }
+            else if (snapshot.CumulativeVolume == 0)
+            {
+                turnover = 0m;
+            }
+
             events.Add(new MarketDataEnvelope(
                 Header(instrument, exchangeTime, snapshot.ReceivedTime, sequence, MarketEventKind.Trade),
                 new TradeEvent(
                     price,
                     0,
                     snapshot.CumulativeVolume,
-                    TryDecimal(snapshot.CumulativeTurnover, out var turnover) ? turnover : null,
+                    turnover,
                     TradeDirection.Unknown)));
         }
     }
@@ -162,7 +172,7 @@ public sealed class CtpMarketEventNormalizer
                 sequence,
                 MarketEventKind.InstrumentState),
             new InstrumentStateEvent(
-                TryDecimal(snapshot.OpenInterest, out var openInterest) ? openInterest : null,
+                TryNonNegativeDecimal(snapshot.OpenInterest, out var openInterest) ? openInterest : null,
                 TryDecimal(snapshot.PreviousSettlementPrice, out var settlement) ? settlement : null,
                 TryDecimal(snapshot.UpperLimitPrice, out var upperLimit) ? upperLimit : null,
                 TryDecimal(snapshot.LowerLimitPrice, out var lowerLimit) ? lowerLimit : null,
@@ -229,6 +239,18 @@ public sealed class CtpMarketEventNormalizer
     private static bool TryDecimal(double value, out decimal result)
     {
         if (!double.IsFinite(value) || value <= 0 || value >= 1_000_000_000_000_000)
+        {
+            result = default;
+            return false;
+        }
+
+        result = Convert.ToDecimal(value, CultureInfo.InvariantCulture);
+        return true;
+    }
+
+    private static bool TryNonNegativeDecimal(double value, out decimal result)
+    {
+        if (!double.IsFinite(value) || value < 0 || value >= 1_000_000_000_000_000)
         {
             result = default;
             return false;

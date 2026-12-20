@@ -127,6 +127,72 @@ public sealed class LiveTickArchiverTests
         Assert.That(await store.VerifyAsync(entry), Is.True);
     }
 
+    [Test]
+    public async Task NormalizesEmptyDepthAndMapsSourceQualityFlags()
+    {
+        var time = new DateTimeOffset(
+            2026, 12, 16, 9, 0, 0, TimeSpan.FromHours(8));
+        var records = new[]
+        {
+            Make(
+                time,
+                1,
+                MarketEventKind.Trade,
+                new TradeEvent(3500m, 0, 0, null, TradeDirection.Unknown),
+                DataQuality.Partial)
+        };
+        var store = new FakeStore(_instrument, records);
+        var archiver = new LiveTickArchiver(store, store, _root);
+
+        var entries = await archiver.ArchiveAsync(
+            new DateOnly(2026, 12, 16),
+            time.AddHours(-1),
+            time.AddHours(1),
+            "live",
+            "SHFE",
+            CancellationToken.None);
+        var rows = await archiver.Store.ReadAsync(entries[0].RelativePath);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(rows[0].BidPrice1, Is.EqualTo(0m));
+            Assert.That(rows[0].BidSize1, Is.EqualTo(0L));
+            Assert.That(rows[0].AskPrice5, Is.EqualTo(0m));
+            Assert.That(rows[0].AskSize5, Is.EqualTo(0L));
+            Assert.That(rows[0].Turnover, Is.EqualTo(0m));
+            Assert.That(
+                rows[0].QualityFlags,
+                Is.EqualTo((int)TickQualityFlags.SourcePartial));
+        });
+    }
+
+    [Test]
+    public async Task WriteReplacementReplacesExistingPartition()
+    {
+        var store = new HistoricalTickParquetStore(_root);
+        var day = new DateOnly(2026, 12, 17);
+        var original = TestRow(1, 42, day, new DateTime(
+            2026, 12, 16, 13, 0, 0, DateTimeKind.Utc));
+        await store.WriteAsync("live", "SHFE", day, [original]);
+        var replacement = TestRow(2, 43, day, new DateTime(
+            2026, 12, 16, 13, 0, 1, DateTimeKind.Utc));
+
+        var entry = await store.WriteReplacementAsync(
+            "live",
+            "SHFE",
+            day,
+            [replacement]);
+        var rows = await store.ReadAsync(entry.RelativePath);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(entry.RowCount, Is.EqualTo(1));
+            Assert.That(rows, Has.Count.EqualTo(1));
+            Assert.That(rows[0].InstrumentId, Is.EqualTo(43));
+        });
+        Assert.That(await store.VerifyAsync(entry), Is.True);
+    }
+
     private static HistoricalTickRow TestRow(
         long sequence,
         long instrumentId,
@@ -169,7 +235,8 @@ public sealed class LiveTickArchiverTests
         DateTimeOffset time,
         long sequence,
         MarketEventKind kind,
-        T payload)
+        T payload,
+        DataQuality quality = DataQuality.Complete)
     {
         var header = new MarketEventHeader(
             _instrumentId,
@@ -178,7 +245,7 @@ public sealed class LiveTickArchiverTests
             sequence,
             kind,
             "CTP",
-            DataQuality.Complete);
+            quality);
         var envelope = payload switch
         {
             TradeEvent trade => new MarketDataEnvelope(header, trade),

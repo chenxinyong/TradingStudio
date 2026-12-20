@@ -155,9 +155,20 @@ public sealed class LiveTickArchiver
 
         public void Apply(in MarketDataEnvelope marketEvent)
         {
-            if (marketEvent.Header.Quality != DataQuality.Complete)
+            var quality = marketEvent.Header.Quality;
+            if ((quality & DataQuality.Partial) != 0)
             {
-                _qualityFlags |= (int)marketEvent.Header.Quality;
+                _qualityFlags |= (int)TickQualityFlags.SourcePartial;
+            }
+
+            if ((quality & DataQuality.Recovered) != 0)
+            {
+                _qualityFlags |= (int)TickQualityFlags.SourceRecovered;
+            }
+
+            if ((quality & DataQuality.Corrected) != 0)
+            {
+                _qualityFlags |= (int)TickQualityFlags.SourceCorrected;
             }
 
             if (marketEvent.Trade is { } trade)
@@ -235,29 +246,29 @@ public sealed class LiveTickArchiver
                 PrevSettlement = _prevSettlement,
                 UpperLimit = _upperLimit,
                 LowerLimit = _lowerLimit,
-                Turnover = _turnover,
+                Turnover = _turnover ?? (_volume is null or 0 ? 0m : null),
                 Volume = _volume,
                 OpenInterest = _openInterest,
-                BidPrice1 = _bidPrices[0],
-                BidSize1 = _bidSizes[0],
-                BidPrice2 = _bidPrices[1],
-                BidSize2 = _bidSizes[1],
-                BidPrice3 = _bidPrices[2],
-                BidSize3 = _bidSizes[2],
-                BidPrice4 = _bidPrices[3],
-                BidSize4 = _bidSizes[3],
-                BidPrice5 = _bidPrices[4],
-                BidSize5 = _bidSizes[4],
-                AskPrice1 = _askPrices[0],
-                AskSize1 = _askSizes[0],
-                AskPrice2 = _askPrices[1],
-                AskSize2 = _askSizes[1],
-                AskPrice3 = _askPrices[2],
-                AskSize3 = _askSizes[2],
-                AskPrice4 = _askPrices[3],
-                AskSize4 = _askSizes[3],
-                AskPrice5 = _askPrices[4],
-                AskSize5 = _askSizes[4],
+                BidPrice1 = _bidPrices[0] ?? 0m,
+                BidSize1 = _bidSizes[0] ?? 0L,
+                BidPrice2 = _bidPrices[1] ?? 0m,
+                BidSize2 = _bidSizes[1] ?? 0L,
+                BidPrice3 = _bidPrices[2] ?? 0m,
+                BidSize3 = _bidSizes[2] ?? 0L,
+                BidPrice4 = _bidPrices[3] ?? 0m,
+                BidSize4 = _bidSizes[3] ?? 0L,
+                BidPrice5 = _bidPrices[4] ?? 0m,
+                BidSize5 = _bidSizes[4] ?? 0L,
+                AskPrice1 = _askPrices[0] ?? 0m,
+                AskSize1 = _askSizes[0] ?? 0L,
+                AskPrice2 = _askPrices[1] ?? 0m,
+                AskSize2 = _askSizes[1] ?? 0L,
+                AskPrice3 = _askPrices[2] ?? 0m,
+                AskSize3 = _askSizes[2] ?? 0L,
+                AskPrice4 = _askPrices[3] ?? 0m,
+                AskSize4 = _askSizes[3] ?? 0L,
+                AskPrice5 = _askPrices[4] ?? 0m,
+                AskSize5 = _askSizes[4] ?? 0L,
                 QualityFlags = _qualityFlags,
                 SchemaVersion = HistoricalTickParquetStore.CurrentSchemaVersion
             };

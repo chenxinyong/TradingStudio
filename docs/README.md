@@ -36,6 +36,8 @@
 - [SignalR 认证](MarketData/api/signalr-authentication.md)
 - [统一行情 API 与 Web/WPF/CLI 接入](MarketData/api/unified-market-data-api.md)
 - [金数源历史 Tick 导入方案](MarketData/plans/JINSHUYUAN_TICK_IMPORT_PLAN.md)
+- [统一 Tick 数据契约](MarketData/tick-contract.md)
+- [Tick 数据湖统一与 2020–2026 回补：验证报告与改进计划](MarketData/plans/TICK_LAKE_UNIFICATION_PLAN.md)
 - [实时推送 V1.1 简化方案](MarketData/TradingStudio.MarketData.Push.V1.1.SimplifiedPlan.md)
 - [可观测性部署与运维](MarketData/observability/README.md)
 - [运维手册](MarketData/observability/runbook.md)

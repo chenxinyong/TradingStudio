@@ -104,8 +104,68 @@ public sealed class HistoricalTickParquetStore
             .ThenBy(row => row.ExchangeTimeUtc)
             .ThenBy(row => row.Sequence)
             .ToArray();
+        return await WriteOrderedAsync(
+            normalizedSource,
+            normalizedExchange,
+            tradingDay,
+            relativePath,
+            path,
+            ordered,
+            cancellationToken);
+    }
+
+    /// <summary>
+    /// 用给定行整体替换已有分区（不合并），用于数据契约迁移命令。
+    /// </summary>
+    public async ValueTask<CoverageEntry> WriteReplacementAsync(
+        string source,
+        string exchange,
+        DateOnly tradingDay,
+        IReadOnlyCollection<HistoricalTickRow> rows,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ArgumentException.ThrowIfNullOrWhiteSpace(exchange);
+        ArgumentNullException.ThrowIfNull(rows);
+        if (rows.Count == 0)
+        {
+            throw new ArgumentException(
+                "历史 Tick 分区至少需要一行数据。",
+                nameof(rows));
+        }
+
+        var normalizedSource = source.Trim();
+        var normalizedExchange = exchange.Trim().ToUpperInvariant();
+        var relativePath = RelativePath(
+            normalizedSource,
+            normalizedExchange,
+            tradingDay);
+        var ordered = rows
+            .OrderBy(row => row.InstrumentId)
+            .ThenBy(row => row.ExchangeTimeUtc)
+            .ThenBy(row => row.Sequence)
+            .ToArray();
+        return await WriteOrderedAsync(
+            normalizedSource,
+            normalizedExchange,
+            tradingDay,
+            relativePath,
+            Resolve(relativePath),
+            ordered,
+            cancellationToken);
+    }
+
+    private async ValueTask<CoverageEntry> WriteOrderedAsync(
+        string normalizedSource,
+        string normalizedExchange,
+        DateOnly tradingDay,
+        string relativePath,
+        string path,
+        HistoricalTickRow[] ordered,
+        CancellationToken cancellationToken)
+    {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
+        var temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
         var metadata = new Dictionary<string, string>
         {
             ["market_data.schema_version"] =

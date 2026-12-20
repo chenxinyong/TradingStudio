@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using TradingStudio.MarketData.Abstractions;
 using TradingStudio.MarketData.Archive.Parquet;
 
 namespace TradingStudio.MarketData.Lake.Cli;
@@ -151,24 +152,24 @@ internal static class JinshuyuanCsvParser
             var flags = 0;
             if ((hour == 8 || hour == 20) && minute == 59)
             {
-                flags |= 1 << 0;
+                flags |= (int)TickQualityFlags.Auction;
             }
 
             var afterCloseTime = hour > 15 ||
                 (hour == 15 && (minute > 0 || second > 0));
             if (afterCloseTime && hour < 18)
             {
-                flags |= 1 << 1;
+                flags |= (int)TickQualityFlags.AfterClose;
             }
 
             if (lastPrice is null || lastPrice <= 0)
             {
-                flags |= 1 << 2;
+                flags |= (int)TickQualityFlags.LastPriceZero;
             }
 
             if (bidPrice1 is > 0 && askPrice1 is > 0 && bidPrice1 > askPrice1)
             {
-                flags |= 1 << 3;
+                flags |= (int)TickQualityFlags.CrossedBook;
             }
 
             var hasAnyDepth =
@@ -179,42 +180,42 @@ internal static class JinshuyuanCsvParser
                 bidSize5 is > 0 || askSize5 is > 0;
             if (!hasAnyDepth)
             {
-                flags |= 1 << 4;
+                flags |= (int)TickQualityFlags.EmptyDepth;
             }
 
             if (previousVolume.HasValue && volume.HasValue &&
                 volume < previousVolume)
             {
-                flags |= 1 << 5;
+                flags |= (int)TickQualityFlags.VolumeRollback;
             }
 
             if (previousTurnover.HasValue && turnover.HasValue &&
                 turnover < previousTurnover)
             {
-                flags |= 1 << 6;
+                flags |= (int)TickQualityFlags.TurnoverRollback;
             }
 
             if (previousTime.HasValue && exchangeTime < previousTime.Value)
             {
-                flags |= 1 << 7;
+                flags |= (int)TickQualityFlags.TimeOutOfOrder;
             }
 
             if (lastPrice is > 0 && high is > 0 && low is > 0 &&
                 (lastPrice > high || lastPrice < low))
             {
-                flags |= 1 << 8;
+                flags |= (int)TickQualityFlags.OhlcInconsistent;
             }
 
             if (lastPrice is > 0 &&
                 ((upper is > 0 && lastPrice > upper) ||
                  (lower is > 0 && lastPrice < lower)))
             {
-                flags |= 1 << 9;
+                flags |= (int)TickQualityFlags.PriceOutOfLimit;
             }
 
             if ((volume ?? 0) < 0 || (turnover ?? 0) < 0)
             {
-                flags |= 1 << 10;
+                flags |= (int)TickQualityFlags.NegativeQuantity;
             }
 
             rows.Add(new HistoricalTickRow

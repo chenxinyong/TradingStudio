@@ -24,6 +24,7 @@ internal static class Program
             {
                 "archive-live" => await ArchiveLiveAsync(values),
                 "import-jinshuyuan" => await ImportJinshuyuanAsync(values),
+                "migrate-tick-contract" => await MigrateTickContractAsync(values),
                 "coverage" => await CoverageAsync(values),
                 "verify" => await VerifyAsync(values),
                 "help" or "--help" or "-h" => Help(),
@@ -122,6 +123,19 @@ internal static class Program
         return await importer.RunAsync(
             from,
             to,
+            CancellationToken.None);
+    }
+
+    private static async Task<int> MigrateTickContractAsync(
+        Dictionary<string, string> values)
+    {
+        var lake = Require(values, "lake");
+        var source = values.GetValueOrDefault("source") ?? "live";
+        var dryRun = values.ContainsKey("dry-run");
+        return await TickContractMigration.RunAsync(
+            lake,
+            source,
+            dryRun,
             CancellationToken.None);
     }
 
@@ -243,6 +257,7 @@ internal static class Program
             Usage:
               TradingStudio.MarketData.Lake.Cli archive-live --database <duckdb> --lake <root> --trading-day yyyy-MM-dd [--start iso] [--end iso] [--source live] [--exchange SHFE]
               TradingStudio.MarketData.Lake.Cli import-jinshuyuan --source <dir> --lake <root> --from yyyy-MM --to yyyy-MM [--password-env JINSHUYUAN_PASSWORD] [--max-days n]
+              TradingStudio.MarketData.Lake.Cli migrate-tick-contract --lake <root> [--source live] [--dry-run]
               TradingStudio.MarketData.Lake.Cli coverage --lake <root> [--source live] [--trading-day yyyy-MM-dd] [--json]
               TradingStudio.MarketData.Lake.Cli verify --lake <root>
             """);

@@ -47,8 +47,9 @@ dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake
 
 说明：
 
-- 当前实时归档仅合并现有 CTP 标准化事件中的 L1 Quote 和 Trade/State 字段，五档 2–5 档为空；金数源历史导入保留完整五档。
-- `catalog/coverage.json` 记录每个 `source/exchange/trading_day` 的 Parquet 路径、行数、大小、SHA256、合约数和时间范围。
+- 当前实时归档仅合并现有 CTP 标准化事件中的 L1 Quote 和 Trade/State 字段，2–5 档为空，且 `Open/High/Low/PrevClose/Settlement/AveragePrice` 尚未采集；金数源历史 CSV 的 2–5 档列实测也全为 0，实际同样只有 L1。字段约定、合约身份（`InstrumentId` 不依赖实际到期日）、空值规则与质量位定义见 [统一 Tick 数据契约](tick-contract.md)；统一使用现状、缺口与改进步骤见 [Tick 数据湖统一与 2020–2026 回补：验证报告与改进计划](plans/TICK_LAKE_UNIFICATION_PLAN.md)。
+- `catalog/coverage.json` 记录每个 `source/exchange/trading_day` 的 Parquet 路径、行数、大小、SHA256、合约数和时间范围；清单读改写通过 `catalog/coverage.json.lock` 跨进程互斥（60 秒超时），临时文件带进程与随机后缀并原子重命名。
+- 每日夜盘/日盘自动采集由 `src/Ops/MarketData/schedule/register-scheduled-tasks.ps1` 注册的 `MarketData-Daily-Night`、`MarketData-Daily-Day` 计划任务驱动，规则与运维说明见 [schedule/README.md](../../src/Ops/MarketData/schedule/README.md)。
 - 同一 `source/exchange/trading_day` 重复写入时按 `(InstrumentId, ExchangeTimeUtc, Sequence)` 去重合并，不覆盖已有分区；因此夜盘和日盘两个实时会话可安全写入同一交易日。
 - 实时归档按会话 DuckDB 的 `market_raw_events` 投影，原始 DuckDB 仅作为热层和重放源保留，长期以 Parquet 为准。
 - `run-marketdata-session.ps1` 在质量结果为 `PASS` 或 `WARN` 时自动执行 `archive-live`，仅 `FAIL` 跳过；默认数据湖为 `C:\MarketData\lake`，可通过 `-LakeRoot`、`-LakeCliPath`、`-SkipArchive` 控制，并支持 `-AttachExistingWorker` 附着到已运行的 Worker。

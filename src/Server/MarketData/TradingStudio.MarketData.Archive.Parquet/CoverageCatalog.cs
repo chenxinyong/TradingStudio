@@ -29,6 +29,7 @@ public sealed record CoverageCatalog(
 public static class CoverageCatalogStore
 {
     private const int CurrentVersion = 1;
+    private static readonly TimeSpan LockTimeout = TimeSpan.FromSeconds(60);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -38,6 +39,13 @@ public static class CoverageCatalogStore
 
     public static string GetPath(string lakeRoot) =>
         Path.Combine(Path.GetFullPath(lakeRoot), "catalog", "coverage.json");
+
+    /// <summary>
+    /// 跨进程写入互斥锁文件。历史导入与实时归档会并发更新覆盖率清单，
+    /// 所有读改写操作必须先独占该锁文件。
+    /// </summary>
+    public static string GetLockPath(string lakeRoot) =>
+        GetPath(lakeRoot) + ".lock";
 
     public static async ValueTask<CoverageCatalog> LoadAsync(
         string lakeRoot,
@@ -69,20 +77,10 @@ public static class CoverageCatalogStore
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        var path = GetPath(lakeRoot);
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        await using (var stream = File.Create(temp))
-        {
-            await JsonSerializer.SerializeAsync(
-                stream,
-                catalog,
-                JsonOptions,
-                cancellationToken);
-            await stream.FlushAsync(cancellationToken);
-        }
-
-        File.Move(temp, path, true);
+        await using var lease = await AcquireLockAsync(
+            lakeRoot,
+            cancellationToken);
+        await SaveUnlockedAsync(lakeRoot, catalog, cancellationToken);
     }
 
     public static async ValueTask UpsertAsync(
@@ -96,6 +94,9 @@ public static class CoverageCatalogStore
             return;
         }
 
+        await using var lease = await AcquireLockAsync(
+            lakeRoot,
+            cancellationToken);
         var catalog = await LoadAsync(lakeRoot, cancellationToken);
         var keys = entries
             .Select(entry => Key(entry))
@@ -108,13 +109,83 @@ public static class CoverageCatalogStore
             .ThenBy(entry => entry.TradingDay, StringComparer.Ordinal)
             .ThenBy(entry => entry.DataSet, StringComparer.Ordinal)
             .ToList();
-        await SaveAsync(
+        await SaveUnlockedAsync(
             lakeRoot,
             new CoverageCatalog(
                 CurrentVersion,
                 DateTimeOffset.UtcNow,
                 updated),
             cancellationToken);
+    }
+
+    private static async ValueTask SaveUnlockedAsync(
+        string lakeRoot,
+        CoverageCatalog catalog,
+        CancellationToken cancellationToken)
+    {
+        var path = GetPath(lakeRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temp = $"{path}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            await using (var stream = File.Create(temp))
+            {
+                await JsonSerializer.SerializeAsync(
+                    stream,
+                    catalog,
+                    JsonOptions,
+                    cancellationToken);
+                await stream.FlushAsync(cancellationToken);
+            }
+
+            File.Move(temp, path, true);
+        }
+        finally
+        {
+            if (File.Exists(temp))
+            {
+                File.Delete(temp);
+            }
+        }
+    }
+
+    private static async ValueTask<FileStream> AcquireLockAsync(
+        string lakeRoot,
+        CancellationToken cancellationToken)
+    {
+        var lockPath = GetLockPath(lakeRoot);
+        Directory.CreateDirectory(Path.GetDirectoryName(lockPath)!);
+        var deadline = DateTime.UtcNow + LockTimeout;
+        var delay = TimeSpan.FromMilliseconds(20);
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                return new FileStream(
+                    lockPath,
+                    FileMode.OpenOrCreate,
+                    FileAccess.ReadWrite,
+                    FileShare.None,
+                    bufferSize: 1,
+                    FileOptions.None);
+            }
+            catch (IOException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(delay, cancellationToken);
+                var next = TimeSpan.FromMilliseconds(delay.TotalMilliseconds * 1.5);
+                delay = next > TimeSpan.FromMilliseconds(250)
+                    ? TimeSpan.FromMilliseconds(250)
+                    : next;
+            }
+            catch (IOException exception)
+            {
+                throw new TimeoutException(
+                    $"获取覆盖率清单锁超时（{LockTimeout.TotalSeconds:0} 秒）：" +
+                    $"{lockPath}。",
+                    exception);
+            }
+        }
     }
 
     private static string Key(CoverageEntry entry) =>

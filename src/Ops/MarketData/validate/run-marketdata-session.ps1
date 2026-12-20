@@ -445,19 +445,28 @@ $healthText
 function Resolve-TradingDay {
     param([string]$SessionMode, [string]$SessionStartAt)
     $startDate = ([DateTimeOffset]::Parse($SessionStartAt)).Date
-    $calendarPath = Join-Path $Repo "src\Data\Reference\calendars\2026.json"
-    if (-not (Test-Path $calendarPath)) {
-        throw "Trading calendar not found: $calendarPath"
+    $calendarDirectory = Join-Path $Repo "src\Data\Reference\calendars"
+    if (-not (Test-Path $calendarDirectory)) {
+        throw "Trading calendar directory not found: $calendarDirectory"
     }
-    $calendar = [System.IO.File]::ReadAllText(
-        $calendarPath,
-        [System.Text.Encoding]::UTF8) | ConvertFrom-Json
-    $days = @($calendar.tradingDays | ForEach-Object {
-        [datetime]::ParseExact(
-            $_,
-            "yyyy-MM-dd",
-            [System.Globalization.CultureInfo]::InvariantCulture)
-    })
+    $days = @()
+    foreach ($calendarFile in Get-ChildItem `
+        -Path $calendarDirectory `
+        -Filter "*.json" `
+        -File) {
+        $calendar = [System.IO.File]::ReadAllText(
+            $calendarFile.FullName,
+            [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+        foreach ($tradingDay in @($calendar.tradingDays)) {
+            $days += [datetime]::ParseExact(
+                [string]$tradingDay,
+                "yyyy-MM-dd",
+                [System.Globalization.CultureInfo]::InvariantCulture)
+        }
+    }
+    if ($days.Count -eq 0) {
+        throw "No trading days found in $calendarDirectory."
+    }
     if ($SessionMode -eq "Day") {
         $found = @($days | Where-Object { $_.Date -eq $startDate } | Select-Object -First 1)
     }
