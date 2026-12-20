@@ -71,7 +71,8 @@ flowchart TB
 （CTP 原生类型、DeepSeek 协议）封装在各自的 Adapter/Provider 项目中，由宿主作为组合根装配。
 
 **AI 增强层**由 `Agents.Host` 作为组合根，向 Agent 暴露的是模块公共 API 的受控工具，而不是数据库句柄
-或执行权限。客户端只调用 Host API，不持有模型密钥。
+或执行权限。客户端的 AI 请求只发往 `Agents.Host`，行情等业务查询调用对应模块的公共 API；
+客户端不持有模型密钥。
 
 **微软 AI 栈的位置**也由此确定：`Microsoft.Extensions.AI` 在模型抽象层，`Microsoft Agent Framework`
 在需要动态编排时使用，`ML.NET` 在离线研究与辅助预测层，`Microsoft.Extensions.AI.Evaluation` 与
@@ -197,18 +198,23 @@ UI 与模型输出都不能抹平它们。
 public abstract record VolumeCheck
 {
     public sealed record Ok(long CurrentVolume, decimal BaselineMedian, decimal Ratio) : VolumeCheck;
-    public sealed record NoBaseline(string Reason) : VolumeCheck;
+    public sealed record NoData(string Reason) : VolumeCheck;
+    public sealed record NoBaseline(long CurrentVolume, string Reason) : VolumeCheck;
     public sealed record Unavailable(string Reason) : VolumeCheck;
-}
 
-var text = result switch
-{
-    VolumeCheck.Ok ok => $"{ok.CurrentVolume} 手，为基准中位数的 {ok.Ratio:F2} 倍",
-    VolumeCheck.NoBaseline x => $"无法计算倍数：{x.Reason}",
-    VolumeCheck.Unavailable x => $"查询失败：{x.Reason}",
-    _ => throw new UnreachableException(),
-};
+    public string Format() => this switch
+    {
+        Ok ok => $"{ok.CurrentVolume} 手，为基准中位数的 {ok.Ratio:F2} 倍",
+        NoData x => $"当前窗口无数据：{x.Reason}",
+        NoBaseline x => $"{x.CurrentVolume} 手，无法计算倍数：{x.Reason}",
+        Unavailable x => $"查询失败：{x.Reason}",
+        _ => throw new System.Diagnostics.UnreachableException(),
+    };
+}
 ```
+
+查询成功但当前窗口缺失时返回 `NoData`；确认零成交且基准中位数为正时返回 `Ok(0, median, 0m)`。
+当前成交量已知但基准缺失或非正时返回 `NoBaseline`，保留实际成交量，不执行除法。
 
 ### 3.3 并发、背压与同刻决策顺序
 
@@ -304,9 +310,19 @@ sequenceDiagram
         R->>T: 授权模拟撮合
     else 实盘通过
         R->>H: 待审批：账户 / 合约 / 方向 / 数量 / 价格 / 有效期
-        H-->>T: 批准，或过期 / 拒绝
-        T->>R: 发送前复核行情、账户与额度
-        R->>G: 已授权订单
+        alt 拒绝、过期或提案已变更
+            H-->>T: 无有效审批
+            T->>R: 终止本次提案，释放未提交的预占并记录原因
+        else 人工批准
+            H-->>T: 返回绑定订单内容与有效期的审批凭证
+            T->>R: 发送前复核审批、订单内容、行情、账户与额度
+            alt 复核通过
+                R-->>T: 授权本次提交
+                T->>G: 仅发送已授权的订单
+            else 复核未通过
+                R-->>T: 禁止发送，释放未提交的预占并记录原因
+            end
+        end
     end
 ```
 
@@ -330,7 +346,8 @@ Agent 故障或不可用时，交易主链路必须独立运行。V1 不实现 `
 ## 6. 微软 AI 技术栈
 
 在这一层，目标不是让 AI 更聪明，而是让它在权限、预算、证据与审计的约束内稳定工作。推荐路径是：
-固定流程用 C#，模型调用用 Microsoft.Extensions.AI，真正需要动态编排时再引入 Microsoft Agent Framework 或 MCP。
+固定流程用 C#，模型调用用 Microsoft.Extensions.AI，需要动态编排时再评估 Microsoft Agent Framework。
+MCP 用于跨语言或跨客户端的工具互操作，不负责工作流编排。
 
 ### 6.1 适合 AI 与必须由内核负责的事
 
@@ -351,8 +368,11 @@ Agent 故障或不可用时，交易主链路必须独立运行。V1 不实现 `
   协议差异、流式事件、错误映射、用量统计封装在 Provider 适配器（如 `Agents.Providers.DeepSeek`）中。
 - **中间件集中配置**：用 `ChatClientBuilder` 统一接入工具调用、OpenTelemetry、限流与缓存；
   重试和超时只由一方负责。
-- **工具即契约**：命名采用 `模块.动作`（如 `marketdata.query_bars`、`risk.evaluate_proposal`）；
+- **工具即契约**：内部逻辑名采用 `模块.动作`（如 `marketdata.query_bars`、`risk.evaluate_proposal`）；
   每个工具声明 Schema、参数范围、数据上限、权限、超时、幂等键与错误类型。
+- **协议名称单独映射**：按 [DeepSeek 函数命名规范](https://api-docs.deepseek.com/api/create-chat-completion/)，
+  函数名只能包含英文字母、数字、下划线和连字符，最长 128 个字符。Provider 注册时建立一一映射，
+  拒绝重名；调用时按登记映射还原逻辑名做授权与审计，拒绝未知名称，不靠替换字符反推权限。
 - **权限取交集**：用户权限 ∩ Agent 白名单 ∩ 当前资源授权 ∩ 运行预算；身份取自可信身份上下文，
   不接受模型传入的身份声明。
 - **输出是草稿**：反序列化后检查必填项、长度、证据编号、归属范围与引用是否支持结论；强类型不保证事实正确；
@@ -361,7 +381,7 @@ Agent 故障或不可用时，交易主链路必须独立运行。V1 不实现 `
   Agent 不直接访问 DuckDB、Parquet 或 CTP。
 
 ```csharp
-// 示意：Provider 只在适配器层出现，Core 只依赖 IChatClient
+// 示意：在宿主装配客户端，工具入口由服务端执行逐次授权与预算检查。
 IChatClient chat = new ChatClientBuilder(new DeepSeekChatClient(options, httpClient))
     .UseFunctionInvocation()   // 工具循环只由这一层负责
     .UseOpenTelemetry()
@@ -372,12 +392,15 @@ AITool[] tools =
     AIFunctionFactory.Create(
         async (string symbol, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
             await marketDataApi.QueryBarsAsync(symbol, from, to, ct),
-        name: "marketdata.query_bars",
+        name: "marketdata_query_bars",
         description: "查询指定合约与时间窗口的 K 线，返回数据质量标记。"),
 ];
+
+var chatOptions = new ChatOptions { Tools = tools };
+var response = await chat.GetResponseAsync(messages, chatOptions, cancellationToken);
 ```
 
-Agent 定义与预算示例（应用侧配置，不是框架原生格式）：
+Agent 定义与预算示例（应用侧配置，使用内部逻辑名，不是框架原生格式）：
 
 ```yaml
 name: market-research
@@ -464,6 +487,19 @@ budget:
 **首个里程碑：一次可复现的回测。** 固定数据版本、交易日历、参数、成本模型与随机种子，保存信号、
 模拟成交与账户结果，并能从绩效报告中的任一成交反查到当时使用的 K 线与调度顺序；随后把同一策略
 不改代码接入模拟盘，用实际差异检验架构边界。
+
+### 7.1 工程验收补充建议
+
+以下为建议验收项，不代表已有实现或实测结果。各模块在测试前明确适用场景、阈值与判定规则。
+
+| 项目 | 验收方法 |
+| --- | --- |
+| 数值精度 | 按合约验证最小价位对齐、手续费舍入时点与精度；覆盖临界值和溢出，非法价格或溢出不得产生订单或账务变更。 |
+| 回测可信度 | 按历史时点重建可交易合约集合，包含当时可交易、现已退市的合约；记录全部参数试验，最终留出集不参与选参，避免幸存者偏差与样本外污染。 |
+| 故障恢复 | 分别为行情和账本定义可容忍的数据丢失范围（RPO）与恢复时限（RTO）；注入崩溃后核对最后可恢复事件，计时至对账完成且可安全恢复业务。 |
+| 性能门禁 | 固定硬件、数据集与并发度，对比行情吞吐量、接收到策略可见的 P99 延迟、每事件分配字节数、GC 暂停与回放倍速；超过约定退化阈值则阻止合并。 |
+| AI 成本与降级 | 并发测试单任务与每日共享预算，任一耗尽即停止新调用；模拟供应商不可用，确认客户端明确提示 AI 不可用，行情、策略与风控仍独立运行。 |
+| 版本追溯 | 按运行标识保存数据、日历、策略、参数、成本模型及适用的模型、提示词、工具契约版本；抽取成交复放确定性决策，抽取 AI 报告核对证据与调用记录。 |
 
 ## 8. 交付检查清单
 
