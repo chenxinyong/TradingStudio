@@ -520,9 +520,30 @@ function Invoke-LiveArchive {
 $script:collectorExitCode = $null
 $script:qualityExitCode = $null
 $script:archiveExitCode = $null
+$script:sessionLock = $null
 $launcher = $null
 $collector = $null
 $failure = $null
+
+if (-not $DryRun) {
+    $lockPath = Join-Path $orchestrationDirectory "orchestrator.lock"
+    try {
+        $script:sessionLock = [System.IO.File]::Open(
+            $lockPath,
+            [System.IO.FileMode]::OpenOrCreate,
+            [System.IO.FileAccess]::ReadWrite,
+            [System.IO.FileShare]::None)
+        $lockText = [System.Text.Encoding]::UTF8.GetBytes(
+            "pid=$PID started=$(Get-Date -Format o)")
+        $script:sessionLock.SetLength(0)
+        $script:sessionLock.Write($lockText, 0, $lockText.Length)
+        $script:sessionLock.Flush()
+    }
+    catch [System.IO.IOException] {
+        Write-Log "Another session orchestrator is already running for Root=$Root; exiting."
+        exit 0
+    }
+}
 
 try {
     Write-Log "Session orchestration started: Mode=$Mode Root=$Root"
@@ -555,6 +576,9 @@ try {
         }
     }
     else {
+        if (Test-Port 5080) {
+            throw "Worker port 5080 is already listening; another MarketData Worker may be running."
+        }
         $startupDeadline = $marketOpen.AddMinutes(8)
         if ([DateTimeOffset]::Now -gt $startupDeadline) {
             $startupDeadline = [DateTimeOffset]::Now.AddMinutes(10)
@@ -690,6 +714,10 @@ finally {
         if (-not $launcher.HasExited) {
             Stop-Process -Id $launcher.Id -Force -ErrorAction SilentlyContinue
         }
+    }
+    if ($null -ne $script:sessionLock) {
+        $script:sessionLock.Dispose()
+        $script:sessionLock = $null
     }
     Write-Log "Session orchestration finished."
 }

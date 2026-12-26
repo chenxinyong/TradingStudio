@@ -61,7 +61,17 @@ internal static class JinshuyuanCsvParser
             }
 
             var tradingDayField = GetField(lineSpan, fieldStarts, fieldLengths, 0);
-            if (!tradingDayField.SequenceEqual(expectedDayDigits.AsSpan()))
+            var businessDateField = GetField(
+                lineSpan,
+                fieldStarts,
+                fieldLengths,
+                43);
+            var businessDate = ParseDateDigits(businessDateField);
+            // 金数源 CZCE PX 等合约的夜盘行会把“交易日”写成自然日
+            // （与业务日期一致），例如 PX405_20231018.csv 的夜盘行为 20231017。
+            // 文件路径已绑定交易日的归档，因此允许交易日为预期值或业务日期。
+            if (!tradingDayField.SequenceEqual(expectedDayDigits.AsSpan()) &&
+                !tradingDayField.SequenceEqual(businessDateField))
             {
                 var parsedDay = ParseDateDigits(tradingDayField);
                 throw new InvalidDataException(
@@ -70,8 +80,6 @@ internal static class JinshuyuanCsvParser
                     $"{expectedTradingDay:yyyy-MM-dd} 不一致。");
             }
 
-            var businessDate = ParseDateDigits(
-                GetField(lineSpan, fieldStarts, fieldLengths, 43));
             if (businessDate != lastBusinessDate)
             {
                 lastBusinessDate = businessDate;

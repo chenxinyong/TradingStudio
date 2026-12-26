@@ -64,6 +64,13 @@ public static class WorkerOptionsLoader
             .Select(front => front.Trim())
             .Where(front => front.Length > 0)
             .ToList();
+        // 显式传入的 MdFront 优先于环境变量和本地配置，避免本机多前置配置
+        // 覆盖调用方明确指定的单个前置。
+        if (fronts.Count == 0 && !string.IsNullOrWhiteSpace(options.MdFront))
+        {
+            fronts.Add(options.MdFront.Trim());
+        }
+
         if (fronts.Count == 0)
         {
             fronts.AddRange(ParseFrontList(
@@ -79,7 +86,6 @@ public static class WorkerOptionsLoader
         if (fronts.Count == 0)
         {
             var single = First(
-                options.MdFront,
                 Environment.GetEnvironmentVariable("SIMNOW_MD_FRONT"),
                 local.GetValueOrDefault("mdFront"));
             if (!string.IsNullOrWhiteSpace(single))

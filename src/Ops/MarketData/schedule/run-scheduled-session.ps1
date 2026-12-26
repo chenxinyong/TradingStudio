@@ -246,6 +246,25 @@ try {
         throw ("Lake CLI not found: {0}" -f $LakeCliPath)
     }
 
+    $lockPath = Join-Path $root "orchestration\orchestrator.lock"
+    if (Test-Path $lockPath) {
+        try {
+            $probe = [System.IO.File]::Open(
+                $lockPath,
+                [System.IO.FileMode]::Open,
+                [System.IO.FileAccess]::ReadWrite,
+                [System.IO.FileShare]::None)
+            $probe.Dispose()
+        }
+        catch [System.IO.IOException] {
+            Write-Log (
+                "skip Mode={0} asOf={1}: another session orchestrator is " +
+                "already running for root={2}." -f
+                $Mode, (Format-Time $now), $root)
+            exit 0
+        }
+    }
+
     $exitCode = 0
     try {
         & $runner `
