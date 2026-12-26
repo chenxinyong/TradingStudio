@@ -6,5 +6,24 @@
       "Read(./.env.*)",
       "Read(./**/secrets/**)"
     ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "powershell.exe",
+            "args": [
+              "-NoProfile",
+              "-File",
+              "${CLAUDE_PROJECT_DIR}/.claude/hooks/format-changed.ps1"
+            ],
+            "timeout": 60
+          }
+        ]
+      }
+    ]
   }
 }
