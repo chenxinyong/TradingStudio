@@ -1,0 +1,132 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "restore",
+      "detail": "还原 NuGet 依赖（使用仓库 NuGet.config）",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "restore",
+        "TradingStudio.sln",
+        "--configfile",
+        "NuGet.config"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "build",
+      "detail": "Release 构建（自动先执行 restore）",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "TradingStudio.sln",
+        "--configuration",
+        "Release",
+        "--no-restore"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "restore",
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile",
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "test",
+      "detail": "Release 全量测试（依赖 build）",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "test",
+        "TradingStudio.sln",
+        "--configuration",
+        "Release",
+        "--no-build",
+        "--no-restore"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "build",
+      "group": "test",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "verify",
+      "detail": "提交前完整验证：restore → build → test",
+      "dependsOn": "test",
+      "dependsOrder": "sequence",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    },
+    {
+      "label": "benchmark",
+      "detail": "MarketData 性能门禁（20000 次迭代，对应 CI）",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "run",
+        "--project",
+        "src/Benchmarks/MarketData/TradingStudio.MarketData.Benchmarks/TradingStudio.MarketData.Benchmarks.csproj",
+        "--configuration",
+        "Release",
+        "--no-build",
+        "--",
+        "20000"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "build",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    },
+    {
+      "label": "format:verify",
+      "detail": "检查代码格式是否符合 dotnet format 规则",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "format",
+        "TradingStudio.sln",
+        "--verify-no-changes",
+        "--no-restore"
+      ],
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "dependsOn": "restore",
+      "problemMatcher": [],
+      "presentation": {
+        "reveal": "always",
+        "panel": "shared"
+      }
+    }
+  ]
+}
