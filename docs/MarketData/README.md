@@ -66,6 +66,7 @@ dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake
 ```
 
 导入按“归档 → 交易日 → 交易所”写入 `source=jinshuyuan`，跳过“主力连续/次主力连续”等非具体合约文件，并依据 `catalog/coverage.json` 断点续跑。
+- 历史 Tick 数据质量检查与报告生成使用 `src/Ops/MarketData/validate/check-jinshuyuan-quality.py`（依赖 Python `duckdb`），输出到数据湖 `reports/` 目录，不提交仓库；统计口径、参数与质量标记说明见 [历史 Tick 数据质量检查报告生成说明](historical-quality-report.md)。
 
 ## 构建与测试
 
