@@ -35,7 +35,7 @@ TradingStudio 是个人量化交易平台，目标是把行情采集、策略、
 | 策略 / 交易 / 回测 / 监控 | `src/Server/<Module>/` | 预留 |
 | CLI 客户端（`tscli`） | `src/Clients/cli/` | 已实现（NativeAOT） |
 | Web / WPF 客户端 | `src/Clients/web/`、`src/Clients/desktop/` | 预留 |
-| 测试 | `src/Tests/` | 全量测试 250 个通过 |
+| 测试 | `src/Tests/` | 全量测试 252 个通过 |
 | 性能门禁 | `src/Benchmarks/MarketData/` | 已接入 CI |
 | 运维脚本 | `src/Ops/MarketData/` | 发布、验证、安全检查 |
 | 可观测性配置 | `src/Ops/observability/` | Prometheus / Grafana / OTel |
@@ -46,7 +46,7 @@ TradingStudio 是个人量化交易平台，目标是把行情采集、策略、
 当前质量基线：
 
 - Release 构建：0 警告 / 0 错误。
-- 全量测试：250 通过 / 0 失败。
+- 全量测试：252 通过 / 0 失败。
 - 性能门禁：退出码 0。
 
 ## 3. 快速开始
@@ -238,7 +238,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 ## 9. 质量门禁
 
 - Release 构建 0 警告 / 0 错误。
-- 全量测试通过（当前 250 个）。
+- 全量测试通过（当前 252 个）。
 - 性能门禁退出码 0。
 - 架构测试检查中性项目依赖边界、CTP 类型隔离和 Worker 高层 API 约束；平台架构测试检查跨模块引用、Shared/客户端依赖方向和供应商包隔离。
 - CI 在 `windows-latest` 上执行 restore、build、test 和 benchmark，见

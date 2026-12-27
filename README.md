@@ -97,7 +97,7 @@ dotnet build TradingStudio.sln --configuration Release --no-restore
 dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
 ```
 
-当前基线：.NET 11 Release 构建 0 警告 / 0 错误，250 个测试通过。
+当前基线：.NET 11 Release 构建 0 警告 / 0 错误，252 个测试通过。
 
 ## 运行 Worker
 

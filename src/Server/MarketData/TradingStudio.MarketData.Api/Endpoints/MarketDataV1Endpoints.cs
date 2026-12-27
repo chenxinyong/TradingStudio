@@ -111,6 +111,7 @@ public static class MarketDataV1Endpoints
                     int? limit,
                     string? cursor,
                     string? order,
+                    int? excludeQualityFlags,
                     IHistoricalMarketDataQueryService service,
                     CancellationToken cancellationToken) =>
                     TypedResults.Ok(
@@ -126,11 +127,13 @@ public static class MarketDataV1Endpoints
                             limit,
                             cursor,
                             order,
+                            excludeQualityFlags,
                             cancellationToken)))
             .WithName("GetHistoricalTicks")
             .WithSummary("Query historical tick snapshots with cursor pagination")
             .WithDescription(
-                "Reads tick snapshots from the unified Parquet lake by trading day or half-open exchange-time range.")
+                "Reads tick snapshots from the unified Parquet lake by trading day or half-open exchange-time range. " +
+                "Optional excludeQualityFlags is a TickQualityFlags bitmask; rows with any matching bit are excluded.")
             .Produces<MarketTickPageResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -171,6 +174,7 @@ public static class MarketDataV1Endpoints
                     string? resolution,
                     string? source,
                     int? limit,
+                    int? excludeQualityFlags,
                     IHistoricalMarketDataQueryService service,
                     CancellationToken cancellationToken) =>
                     TypedResults.Ok(
@@ -184,11 +188,13 @@ public static class MarketDataV1Endpoints
                             resolution,
                             source,
                             limit,
+                            excludeQualityFlags,
                             cancellationToken)))
             .WithName("GetHistoricalBarsV1")
             .WithSummary("Query historical bars derived from unified lake ticks")
             .WithDescription(
-                "Aggregates tick snapshots into one-minute or intraday bars for one trading day or a bounded range.")
+                "Aggregates tick snapshots into one-minute or intraday bars for one trading day or a bounded range. " +
+                "Optional excludeQualityFlags excludes ticks with matching TickQualityFlags bits before aggregation.")
             .Produces<MarketBarV1ListResponse>(StatusCodes.Status200OK)
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)

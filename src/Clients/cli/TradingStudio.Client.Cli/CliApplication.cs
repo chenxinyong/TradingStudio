@@ -44,12 +44,13 @@ public sealed class CliApplication
             ["ticks"] =
             [
                 "date", "from", "to", "source", "exchange", "symbol", "instrument-id",
-                "depth", "limit", "cursor", "order", "all", "max-rows", "columns"
+                "depth", "limit", "cursor", "order", "all", "max-rows", "columns",
+                "exclude-flags"
             ],
             ["bars"] =
             [
                 "date", "from", "to", "source", "exchange", "symbol", "instrument-id",
-                "resolution", "limit"
+                "resolution", "limit", "exclude-flags"
             ],
             ["smoke"] = ["date", "source"],
             ["api"] = ["query"]
@@ -700,6 +701,7 @@ public sealed class CliApplication
             throw new CliUsageException("--order 仅支持 asc 或 desc。");
         }
 
+        var excludeFlags = ParseExcludeQualityFlags(parsed);
         var all = parsed.HasFlag("all");
         var maxRows = ParseIntOption(parsed, "max-rows") ?? 200_000;
         if (maxRows <= 0)
@@ -731,6 +733,7 @@ public sealed class CliApplication
                 order,
                 parsed.GetOption("cursor"),
                 maxRows,
+                excludeFlags,
                 columnNames);
         }
 
@@ -746,6 +749,7 @@ public sealed class CliApplication
             limit,
             parsed.GetOption("cursor"),
             order,
+            excludeFlags,
             _cancellationToken);
         await WriteTicksPageAsync(output, settings, page, columnNames);
         await NoteFileAsync(settings);
@@ -768,6 +772,7 @@ public sealed class CliApplication
         string? order,
         string? cursor,
         int maxRows,
+        int? excludeFlags,
         IReadOnlyList<TickColumn> columns)
     {
         await using var sink = await output.OpenStreamingAsync();
@@ -797,6 +802,7 @@ public sealed class CliApplication
                 limit,
                 cursor,
                 order,
+                excludeFlags,
                 _cancellationToken);
             if (pageNumber == 1 && settings.Format == "csv" && !headerWritten)
             {
@@ -886,6 +892,7 @@ public sealed class CliApplication
             throw new CliUsageException("--limit 必须为正数。");
         }
 
+        var excludeFlags = ParseExcludeQualityFlags(parsed);
         var bars = await client.GetBarsAsync(
             target.InstrumentId,
             target.Exchange,
@@ -896,6 +903,7 @@ public sealed class CliApplication
             resolution,
             parsed.GetOption("source"),
             limit,
+            excludeFlags,
             _cancellationToken);
         var output = CreateOutput(settings);
         var headers = new[]
@@ -1611,6 +1619,18 @@ public sealed class CliApplication
         {
             throw new CliUsageException("请提供 --date，或同时提供 --from 和 --to。");
         }
+    }
+
+    private static int? ParseExcludeQualityFlags(ParsedCli parsed)
+    {
+        var value = ParseIntOption(parsed, "exclude-flags");
+        if (value is < 0 or > 0x7FFFF)
+        {
+            throw new CliUsageException(
+                "--exclude-flags 必须是 0..524287 之间的整数位掩码。");
+        }
+
+        return value;
     }
 
     private static DateOnly? ParseDateOption(ParsedCli parsed, string name)

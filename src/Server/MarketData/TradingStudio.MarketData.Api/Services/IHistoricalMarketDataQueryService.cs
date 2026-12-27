@@ -39,6 +39,7 @@ public interface IHistoricalMarketDataQueryService
         int? limit,
         string? cursor,
         string? order,
+        int? excludeQualityFlags,
         CancellationToken cancellationToken);
 
     ValueTask<MarketBarV1ListResponse> GetBarsAsync(
@@ -51,5 +52,6 @@ public interface IHistoricalMarketDataQueryService
         string? resolution,
         string? source,
         int? limit,
+        int? excludeQualityFlags,
         CancellationToken cancellationToken);
 }

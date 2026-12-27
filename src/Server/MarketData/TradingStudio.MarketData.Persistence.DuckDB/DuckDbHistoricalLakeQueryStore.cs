@@ -138,6 +138,7 @@ public sealed class DuckDbHistoricalLakeQueryStore
         int limit,
         string order,
         LakeTickCursor? cursor,
+        int excludeQualityFlags,
         CancellationToken cancellationToken)
     {
         var sql = new StringBuilder(
@@ -163,6 +164,11 @@ public sealed class DuckDbHistoricalLakeQueryStore
             sql.Append(
                 " AND epoch_ms(ExchangeTimeUtc) >= $fromMs" +
                 " AND epoch_ms(ExchangeTimeUtc) < $toMs");
+        }
+
+        if (excludeQualityFlags > 0)
+        {
+            sql.Append(" AND (QualityFlags & $excludeFlags) = 0");
         }
 
         if (cursor is not null)
@@ -193,6 +199,13 @@ public sealed class DuckDbHistoricalLakeQueryStore
         {
             command.Parameters.Add(new DuckDBParameter("fromMs", fromMs!.Value));
             command.Parameters.Add(new DuckDBParameter("toMs", toMs!.Value));
+        }
+
+        if (excludeQualityFlags > 0)
+        {
+            command.Parameters.Add(new DuckDBParameter(
+                "excludeFlags",
+                excludeQualityFlags));
         }
 
         var rows = new List<LakeTickRow>(Math.Min(limit, 256));
@@ -240,6 +253,7 @@ public sealed class DuckDbHistoricalLakeQueryStore
         long? toMs,
         long bucketMs,
         int limit,
+        int excludeQualityFlags,
         CancellationToken cancellationToken)
     {
         var sql = new StringBuilder(
@@ -268,6 +282,11 @@ public sealed class DuckDbHistoricalLakeQueryStore
             sql.Append(
                 " AND epoch_ms(ExchangeTimeUtc) >= $fromMs" +
                 " AND epoch_ms(ExchangeTimeUtc) < $toMs");
+        }
+
+        if (excludeQualityFlags > 0)
+        {
+            sql.Append(" AND (QualityFlags & $excludeFlags) = 0");
         }
 
         sql.Append(
@@ -316,6 +335,13 @@ public sealed class DuckDbHistoricalLakeQueryStore
         {
             command.Parameters.Add(new DuckDBParameter("fromMs", fromMs!.Value));
             command.Parameters.Add(new DuckDBParameter("toMs", toMs!.Value));
+        }
+
+        if (excludeQualityFlags > 0)
+        {
+            command.Parameters.Add(new DuckDBParameter(
+                "excludeFlags",
+                excludeQualityFlags));
         }
 
         var rows = new List<LakeBarRow>();

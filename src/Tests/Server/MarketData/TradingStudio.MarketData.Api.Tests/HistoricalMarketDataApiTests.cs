@@ -131,6 +131,43 @@ public sealed class HistoricalMarketDataApiTests
     }
 
     [Test]
+    public async Task ExcludeQualityFlagsFiltersTicksAndBars()
+    {
+        var filtered = await _client.GetFromJsonAsync<MarketTickPageResponse>(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30" +
+            "&depth=5&limit=10&excludeQualityFlags=8");
+        Assert.That(filtered, Is.Not.Null);
+        Assert.That(
+            filtered!.Ticks.Select(tick => tick.Sequence),
+            Is.EqualTo(new long[] { 1, 3 }));
+        Assert.That(filtered.Ticks.All(tick => (tick.QualityFlags & 8) == 0), Is.True);
+
+        var all = await _client.GetFromJsonAsync<MarketTickPageResponse>(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&depth=5&limit=10");
+        Assert.That(all!.Ticks, Has.Count.EqualTo(3));
+
+        var bars = await _client.GetFromJsonAsync<MarketBarV1ListResponse>(
+            "/api/v1/bars?instrumentId=1783237472&tradingDay=2026-06-30" +
+            "&resolution=Minute&excludeQualityFlags=8");
+        Assert.That(bars, Is.Not.Null);
+        Assert.That(bars!.Bars, Has.Count.EqualTo(2));
+        Assert.That(bars.Bars[0].TradeCount, Is.EqualTo(1));
+        Assert.That(bars.Bars[0].Volume, Is.EqualTo(0m));
+        Assert.That(bars.Bars[1].Volume, Is.EqualTo(5m));
+
+        await AssertProblemAsync(
+            await _client.GetAsync(
+                "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&excludeQualityFlags=-1"),
+            HttpStatusCode.BadRequest,
+            "invalid_query");
+        await AssertProblemAsync(
+            await _client.GetAsync(
+                "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&excludeQualityFlags=524288"),
+            HttpStatusCode.BadRequest,
+            "invalid_query");
+    }
+
+    [Test]
     public async Task BarsAreDerivedFromTicksWithChinaOffset()
     {
         var response = await _client.GetFromJsonAsync<MarketBarV1ListResponse>(
@@ -176,7 +213,7 @@ public sealed class HistoricalMarketDataApiTests
         Assert.That(instrument!.InstrumentId, Is.EqualTo(1783237472));
         Assert.That(instrument.Days, Has.Count.EqualTo(2));
         Assert.That(instrument.Days[0].TickCount, Is.EqualTo(3));
-        Assert.That(instrument.Days[0].QualityFlags, Is.EqualTo(0));
+        Assert.That(instrument.Days[0].QualityFlags, Is.EqualTo(8));
     }
 
     [Test]
@@ -427,7 +464,8 @@ public sealed class HistoricalMarketDataApiTests
                 2,
                 14110m,
                 12,
-                1200m),
+                1200m,
+                8),
             Tick(
                 1783237472,
                 "SHFE",
@@ -512,7 +550,8 @@ public sealed class HistoricalMarketDataApiTests
         long sequence,
         decimal lastPrice,
         long volume,
-        decimal turnover) =>
+        decimal turnover,
+        int qualityFlags = 0) =>
         new()
         {
             InstrumentId = instrumentId,
@@ -545,7 +584,7 @@ public sealed class HistoricalMarketDataApiTests
             BidSize2 = 0,
             AskPrice1 = lastPrice + 1m,
             AskSize1 = 3,
-            QualityFlags = 0,
+            QualityFlags = qualityFlags,
             SchemaVersion = HistoricalTickParquetStore.CurrentSchemaVersion
         };
 

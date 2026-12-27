@@ -43,6 +43,8 @@
   `coverage.json` 与 Parquet 分区变更后自动重新加载。`/api/v1/calendar` 读取
   `MarketDataApi:CalendarPath`（默认 `calendars`，Worker 为 `data\calendars`）下的
   年度日历文件。
+- `/api/v1/ticks`、`/api/v1/bars` 支持可选 `excludeQualityFlags`（`TickQualityFlags`
+  位掩码），聚合或查询前过滤异常行，作为研究/回测的显式质量过滤入口。
 - `source=auto` / `history` 按 `MarketDataApi:SourcePriority`（默认
   `jinshuyuan`、`live`）按交易日选择数据源；`source=live` 读取已归档的
   `source=live` 分区，当日尚未归档的盘中数据仍通过 SignalR / 现有会话接口获取。
@@ -278,6 +280,7 @@ GET /api/v1/instruments?exchange=SHFE&product=AG&symbol=AG2702
 | `limit` | 否 | 默认 1000，最大 5000 |
 | `cursor` | 否 | 上一页返回的不透明游标 |
 | `order` | 否 | `asc`（默认）/ `desc` |
+| `excludeQualityFlags` | 否 | `TickQualityFlags` 位掩码（0..524287）；带任一匹配位的 Tick 会被过滤 |
 
 约束：
 
@@ -285,6 +288,7 @@ GET /api/v1/instruments?exchange=SHFE&product=AG&symbol=AG2702
 - `depth=5` 时单次查询最多跨 1 个交易日；跨日请按交易日分页。
 - `source=auto` 按覆盖范围选择来源；返回的每条 Tick 带实际 `source`。
 - 无数据返回 `200` + 空数组；未知合约返回 `404` + `instrument_not_found`。
+- `excludeQualityFlags` 用于研究/回测时排除异常行，例如 `excludeQualityFlags=8` 排除 `CrossedBook`（`1<<3`）；越界或负数返回 `400 invalid_query`。
 
 示例：
 
@@ -404,6 +408,9 @@ GET /api/v1/bars?instrumentId=42&resolution=Minute&tradingDay=2026-06-30
 
 历史 Tick 导入后，Phase 4 生成 `historical_bars_1m`；在它完成前，`source=history`
 的 bar 请求返回 `409 data_not_ready`，客户端可回退到 `source=live`。
+
+`/api/v1/bars` 支持可选 `excludeQualityFlags`（0..524287），聚合前先过滤带匹配质量位的 Tick，
+便于研究视图剔除异常行。
 
 ### 5.8 `GET /api/v1/coverage`
 

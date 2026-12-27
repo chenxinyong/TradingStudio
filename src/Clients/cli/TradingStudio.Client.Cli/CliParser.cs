@@ -68,6 +68,7 @@ internal static class CliParser
         new("product", ["--product"], true),
         new("instrument-id", ["--instrument-id"], true),
         new("instrument-ids", ["--instrument-ids"], true),
+        new("exclude-flags", ["--exclude-flags"], true),
         new("depth", ["--depth"], true),
         new("limit", ["--limit"], true),
         new("cursor", ["--cursor"], true),

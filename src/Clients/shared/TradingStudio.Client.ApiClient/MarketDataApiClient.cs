@@ -151,6 +151,7 @@ public sealed class MarketDataApiClient : IDisposable
         int? limit = null,
         string? cursor = null,
         string? order = null,
+        int? excludeQualityFlags = null,
         CancellationToken cancellationToken = default)
     {
         var query = new QueryBuilder();
@@ -165,6 +166,7 @@ public sealed class MarketDataApiClient : IDisposable
         query.Add("limit", limit);
         query.Add("cursor", cursor);
         query.Add("order", order);
+        query.Add("excludeQualityFlags", excludeQualityFlags);
         return GetJsonAsync(
             "/api/v1/ticks" + query.Build(),
             MarketDataJsonContext.Default.MarketTickPage,
@@ -181,6 +183,7 @@ public sealed class MarketDataApiClient : IDisposable
         string? resolution = null,
         string? source = null,
         int? limit = null,
+        int? excludeQualityFlags = null,
         CancellationToken cancellationToken = default)
     {
         var query = new QueryBuilder();
@@ -193,6 +196,7 @@ public sealed class MarketDataApiClient : IDisposable
         query.Add("resolution", resolution);
         query.Add("source", source);
         query.Add("limit", limit);
+        query.Add("excludeQualityFlags", excludeQualityFlags);
         return GetJsonAsync(
             "/api/v1/bars" + query.Build(),
             MarketDataJsonContext.Default.MarketBarList,

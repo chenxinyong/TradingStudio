@@ -138,6 +138,7 @@ tscli ticks SHFE:AG2607 --date 2026-06-30 --columns exchangeTime,lastPrice,volum
 - `--depth 0|1|5`，默认 1；`depth=5` 单次最多跨 1 个交易日；
 - `--limit 1..5000`，单页大小；`--all` 自动翻页，进度写 stderr；`--max-rows` 默认 200000；
 - `--order asc|desc`；
+- `--exclude-flags <mask>`：排除带匹配 `TickQualityFlags` 位的 Tick（0..524287，如 `8` 排除 `CrossedBook`）；
 - `--columns` 用于 table/csv 列选择；可用列包含 `exchangeTime`、`sequence`、`lastPrice`、`volume`、`turnover`、`openInterest`、`open/high/low/...`、`bid1Price..bid5Size`、`ask1Price..ask5Size`、`qualityFlags` 等；
 - `--all` 支持 `-o csv`、`-o jsonl`、`-o json` 或 `-f` 导出文件，不支持直接打到 table 终端；
 - 无数据默认退出码 4，`--allow-empty` 返回 0。
@@ -150,6 +151,8 @@ tscli bars SHFE:AG2607 --date 2026-06-30 --resolution Minute -o json
 ```
 
 支持 `Minute`、`ThreeMinutes`、`FiveMinutes`、`FifteenMinutes`、`ThirtyMinutes`、`Hour`，也接受 `1m/3m/5m/15m/30m/1h`，默认 `Minute`。K 线由后端从 Tick 按需聚合。
+
+可用 `--exclude-flags <mask>` 在聚合前过滤带匹配质量位的 Tick（例如 `--exclude-flags 8` 排除 `CrossedBook`）。
 
 ### 4.9 `smoke`
 

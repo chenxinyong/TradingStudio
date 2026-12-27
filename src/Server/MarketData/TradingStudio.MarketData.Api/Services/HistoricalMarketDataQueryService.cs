@@ -325,6 +325,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         int? limit,
         string? cursor,
         string? order,
+        int? excludeQualityFlags,
         CancellationToken cancellationToken)
     {
         using var timeout = CreateTimeout(cancellationToken);
@@ -342,6 +343,8 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         {
             throw InvalidQuery("order 仅支持 asc 或 desc。");
         }
+
+        var excludeFlags = ValidateExcludeQualityFlags(excludeQualityFlags);
 
         var pageSize = limit ?? _options.DefaultTickPageSize;
         if (pageSize <= 0)
@@ -436,6 +439,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
                     cursorValue.ExchangeMs,
                     cursorValue.InstrumentId,
                     cursorValue.Sequence),
+            excludeFlags,
             timeout.Token);
         var hasMore = rows.Count > pageSize;
         var count = Math.Min(rows.Count, pageSize);
@@ -478,6 +482,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         string? resolution,
         string? source,
         int? limit,
+        int? excludeQualityFlags,
         CancellationToken cancellationToken)
     {
         using var timeout = CreateTimeout(cancellationToken);
@@ -499,6 +504,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
                 $"K 线数量不能超过 {_options.MaxBarCount}。");
         }
 
+        var excludeFlags = ValidateExcludeQualityFlags(excludeQualityFlags);
         var normalizedSource = NormalizeSource(source);
         var catalog = await LoadCatalogAsync(timeout.Token);
         var selected = SelectEntriesForTicks(
@@ -553,6 +559,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
             to?.ToUnixTimeMilliseconds(),
             bucketMs,
             maxBars + 1,
+            excludeFlags,
             timeout.Token);
         if (rows.Count > maxBars)
         {
@@ -1000,6 +1007,22 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         }
 
         return value;
+    }
+
+    private static int ValidateExcludeQualityFlags(int? value)
+    {
+        if (!value.HasValue)
+        {
+            return 0;
+        }
+
+        if (value.Value is < 0 or > 0x7FFFF)
+        {
+            throw InvalidQuery(
+                "excludeQualityFlags 必须是 0..524287（TickQualityFlags 位掩码）之间的整数。");
+        }
+
+        return value.Value;
     }
 
     private static void ValidateInstrumentInput(

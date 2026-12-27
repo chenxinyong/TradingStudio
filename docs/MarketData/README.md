@@ -67,7 +67,7 @@ dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake
 
 导入按“归档 → 交易日 → 交易所”写入 `source=jinshuyuan`，跳过“主力连续/次主力连续”等非具体合约文件，并依据 `catalog/coverage.json` 断点续跑。
 - 历史 Tick 数据质量检查与报告生成使用 `src/Ops/MarketData/validate/check-jinshuyuan-quality.py`（依赖 Python `duckdb`），输出到数据湖 `reports/` 目录，不提交仓库；统计口径、参数与质量标记说明见 [历史 Tick 数据质量检查报告生成说明](historical-quality-report.md)。
-- 统一历史查询 API 已提供 `/api/v1/capabilities`、`/api/v1/instruments`、`/api/v1/coverage`、`/api/v1/ticks`、`/api/v1/bars`、`/api/v1/calendar`，从 `MarketDataApi:LakeRoot`（默认 `C:\MarketData\lake`）读取统一数据湖的 `source=jinshuyuan` / `source=live` Tick 分区；`source=auto` 按交易日优先级路由，`/api/v1/bars` 从 Tick 按需聚合分钟及日内周期，`/api/v1/calendar` 返回交易日与夜盘关闭日；`/api/v1/ticks/latest` 读取进程内最新快照；当日无归档时返回 `409 data_not_ready`；SignalR 支持 `Depth=1/5`。契约与当前实现说明见 [统一行情 API 与 Web/WPF/CLI 接入](api/unified-market-data-api.md)。
+- 统一历史查询 API 已提供 `/api/v1/capabilities`、`/api/v1/instruments`、`/api/v1/coverage`、`/api/v1/ticks`、`/api/v1/bars`、`/api/v1/calendar`，从 `MarketDataApi:LakeRoot`（默认 `C:\MarketData\lake`）读取统一数据湖的 `source=jinshuyuan` / `source=live` Tick 分区；`source=auto` 按交易日优先级路由，`/api/v1/bars` 从 Tick 按需聚合分钟及日内周期，`/api/v1/calendar` 返回交易日与夜盘关闭日；`/api/v1/ticks/latest` 读取进程内最新快照；当日无归档时返回 `409 data_not_ready`；SignalR 支持 `Depth=1/5`；`/api/v1/ticks` 与 `/api/v1/bars` 支持 `excludeQualityFlags` 质量位过滤。契约与当前实现说明见 [统一行情 API 与 Web/WPF/CLI 接入](api/unified-market-data-api.md)。
 
 ## 构建与测试
 

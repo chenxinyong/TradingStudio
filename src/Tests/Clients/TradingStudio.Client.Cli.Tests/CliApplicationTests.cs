@@ -172,6 +172,29 @@ public sealed class CliApplicationTests
     }
 
     [Test]
+    public async Task TicksExcludeFlagsAreSentAndValidated()
+    {
+        _handler.Responder = _ => JsonResponse(CreateTickPage(1, hasMore: false));
+        var (code, _, stderr) = await RunAsync(
+            ["ticks", "SHFE:AG2607", "--date", "2026-06-30", "--exclude-flags", "8", "-o", "csv"]);
+
+        Assert.That(code, Is.EqualTo(0), stderr);
+        Assert.That(
+            ParseQuery(_handler.Requests[0])["excludeQualityFlags"],
+            Is.EqualTo("8"));
+
+        var (badCode, _, badErr) = await RunAsync(
+            ["ticks", "SHFE:AG2607", "--date", "2026-06-30", "--exclude-flags", "-1"]);
+        Assert.That(badCode, Is.EqualTo(2));
+        Assert.That(badErr, Does.Contain("--exclude-flags"));
+
+        var (tooLargeCode, _, tooLargeErr) = await RunAsync(
+            ["bars", "SHFE:AG2607", "--date", "2026-06-30", "--exclude-flags", "524288"]);
+        Assert.That(tooLargeCode, Is.EqualTo(2));
+        Assert.That(tooLargeErr, Does.Contain("--exclude-flags"));
+    }
+
+    [Test]
     public async Task TicksAllFollowsCursorAndWritesCsvFile()
     {
         _handler.Responder = request =>
