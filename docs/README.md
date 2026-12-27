@@ -10,9 +10,14 @@
 - [C++ 编码规范](cpp-coding-standard.md)
 - [C++ 学习路线](cpp-learning-path.md)
 
+## 量化研究
+
+- [国内商品期货量化策略研究：从市场假设到模拟验证](futures-strategy-research.md)
+
 ## 架构
 
 - [平台架构与模块约定](architecture/overview.md)
+- [TradingStudio 交互设计提案：AI Coding 时代的量化工作台](architecture/ai-native-interaction.md)
 - [量化交易引擎设计 V1.0（提案）](architecture/trading-engine.md)
 - [量化交易系统 AI 工程实践：C# 15、.NET 11 与微软 AI 技术栈](quant-ai-engineering-best-practices.md)
 - [TradingStudio 总体架构评估（2026-12-15）](architecture/assessment-2026-12-15.md)
