@@ -32,19 +32,20 @@ TradingStudio 是个人量化交易平台，目标是把行情采集、策略、
 | 产品工具 Tooling | `src/Server/Tooling/MarketData/` | 已实现 |
 | AI Agents | `src/Server/Agents/` | Phase 1 骨架，未加入解决方案 |
 | 策略 / 交易 / 回测 / 风控 / 监控 | `src/Server/<Module>/` | 预留 |
-| Web / WPF / CLI 客户端 | `src/Clients/` | 预留 |
-| 测试 | `src/Tests/` | 全量测试 187 个通过 |
+| CLI 客户端（`tscli`） | `src/Clients/cli/` | 已实现（NativeAOT） |
+| Web / WPF 客户端 | `src/Clients/web/`、`src/Clients/desktop/` | 预留 |
+| 测试 | `src/Tests/` | 全量测试 235 个通过 |
 | 性能门禁 | `src/Benchmarks/MarketData/` | 已接入 CI |
 | 运维脚本 | `src/Ops/MarketData/` | 发布、验证、安全检查 |
 | 可观测性配置 | `src/Ops/observability/` | Prometheus / Grafana / OTel |
 
-解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 22 个项目：16 个源代码/示例/基准项目
-和 6 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
+解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 27 个项目：20 个源代码/示例/基准项目
+和 7 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
 
 当前质量基线：
 
 - Release 构建：0 警告 / 0 错误。
-- 全量测试：187 通过 / 0 失败。
+- 全量测试：235 通过 / 0 失败。
 - 性能门禁：退出码 0。
 
 ## 3. 快速开始
@@ -119,7 +120,7 @@ TradingStudio/
 │  ├─ Clients/
 │  │  ├─ web/                       # Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts（预留）
 │  │  ├─ desktop/                   # WPF（预留）
-│  │  └─ cli/                       # CLI（预留）
+│  │  └─ cli/                       # CLI（tscli，NativeAOT）
 │  ├─ Benchmarks/MarketData/        # 性能门禁
 │  ├─ Examples/MarketData/          # NeutralConsumer 示例
 │  ├─ Ops/
@@ -197,7 +198,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 
 - Web：Vue 3 + Vite + TypeScript + Naive UI，K 线使用 Lightweight Charts v5，使用 OpenAPI 生成类型。
 - Desktop：.NET 11 WPF。
-- CLI：.NET 11 Console。
+- CLI：.NET 11 Console，NativeAOT，命令 `tscli`，见 [docs/cli/README.md](cli/README.md)。
 
 客户端只引用 `Shared` 契约和 API 客户端，不引用模块内部项目，不直接调用模型 API。
 
@@ -205,13 +206,13 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 
 - **DuckDB**：实时采集的事实源和查询数据库；单写进程约束。
 - **Parquet**：按交易日、周期、合约分区的历史归档。
-- **静态参考数据**：`src/Data/Reference/symbols.json` 和 `calendars/2026.json`。
+- **静态参考数据**：`src/Data/Reference/symbols.json` 和 `calendars/2026.json`、`calendars/2027.json`。
 - **运行时数据**：DuckDB、Parquet、日志、健康文件、质量报告；默认位于发布目录，
   不提交仓库。
 - **Agent 运行时数据**：`src/Data/Agents/` 下的会话、审计、报告和记忆，已被 `.gitignore` 排除。
 
-交易日历必须显式维护，不用“周一到周五减节假日”在运行时推导。2027 年日历需在
-2026-12-31 前补充。
+交易日历必须显式维护，不用“周一到周五减节假日”在运行时推导。2026、2027 年日历已录入；
+2028 年日历需在 2027-12-31 前补充，否则调度器会报错退出。
 
 ## 7. 安全边界
 
@@ -236,7 +237,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 ## 9. 质量门禁
 
 - Release 构建 0 警告 / 0 错误。
-- 全量测试通过（当前 187 个）。
+- 全量测试通过（当前 235 个）。
 - 性能门禁退出码 0。
 - 架构测试检查中性项目依赖边界、CTP 类型隔离和 Worker 高层 API 约束；平台架构测试检查跨模块引用、Shared/客户端依赖方向和供应商包隔离。
 - CI 在 `windows-latest` 上执行 restore、build、test 和 benchmark，见
@@ -256,8 +257,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 ## 11. 已知限制
 
 - 交易、回测、风控、策略和监控模块尚未实现。
-- Web、WPF、CLI 客户端尚未实现。
+- Web、WPF 客户端尚未实现；CLI（`tscli`）已实现历史查询、日历查询与只读冒烟测试，尚不支持实时推送。
 - Agents 仅为 Phase 1 骨架，尚未接入解决方案和运行时。
-- 2027 年交易日历尚未补充。
 - `symbols.json` 仍是静态参考，不是 Worker 的运行时品种目录。
 - 运行时 DuckDB 默认单写进程；不能同时启动两个写同一数据库的 Worker。

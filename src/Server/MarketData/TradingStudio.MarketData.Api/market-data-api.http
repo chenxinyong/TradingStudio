@@ -24,6 +24,9 @@ GET {{baseUrl}}/api/v1/ticks?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30&d
 ### Historical coverage by date range
 GET {{baseUrl}}/api/v1/coverage?from=2026-06-29&to=2026-06-30&source=auto
 
+### Trading calendar
+GET {{baseUrl}}/api/v1/calendar?from=2026-12-01&to=2027-01-31
+
 ### Historical minute bars derived from ticks
 GET {{baseUrl}}/api/v1/bars?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30&resolution=Minute
 

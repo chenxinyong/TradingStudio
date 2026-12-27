@@ -35,11 +35,14 @@
 > 当前仓库已实现左列；本文的 `/api/v1/*` 是统一后的目标契约，落地时保留旧端点
 > 作为兼容别名，避免已有脚本失效。
 
-### 当前实现说明（2026-12-26）
+### 当前实现说明（2026-12-27）
 
 - 已实现 `/api/v1/capabilities`、`/api/v1/instruments`、`/api/v1/coverage`、
-  `/api/v1/ticks`、`/api/v1/bars`，都通过 `MarketDataApi:LakeRoot`（默认
-  `C:\MarketData\lake`）只读查询统一数据湖；`coverage.json` 与 Parquet 分区变更后自动重新加载。
+  `/api/v1/ticks`、`/api/v1/bars`、`/api/v1/calendar`，历史数据通过
+  `MarketDataApi:LakeRoot`（默认 `C:\MarketData\lake`）只读查询统一数据湖；
+  `coverage.json` 与 Parquet 分区变更后自动重新加载。`/api/v1/calendar` 读取
+  `MarketDataApi:CalendarPath`（默认 `calendars`，Worker 为 `data\calendars`）下的
+  年度日历文件。
 - `source=auto` / `history` 按 `MarketDataApi:SourcePriority`（默认
   `jinshuyuan`、`live`）按交易日选择数据源；`source=live` 读取已归档的
   `source=live` 分区，当日尚未归档的盘中数据仍通过 SignalR / 现有会话接口获取。
@@ -48,10 +51,15 @@
   `depth=5` 单次最多跨 1 个交易日。
 - `/api/v1/bars` 目前按需从 Tick 聚合 `Minute`、`ThreeMinutes`、`FiveMinutes`、
   `FifteenMinutes`、`ThirtyMinutes`、`Hour`，未物化历史 K 线表；`/api/v1/ticks/latest`
-  尚未实现，实时最新快照继续使用 SignalR。
+  与 SignalR `depth=5` 尚未实现，实时最新快照继续使用现有 SignalR L1 推送。
+- 当 `source=auto` 或 `live` 查询当前交易日且尚无归档分区时，`/api/v1/ticks` 与
+  `/api/v1/bars` 返回 `409 data_not_ready`，提示改用实时快照/SignalR。
+- 旧端点说明：`/api/bars` 仍读取会话 DuckDB，`/api/archive/bars` 仍读取旧
+  `ParquetArchive`（`archive-catalog.json`），暂未改为统一数据湖的兼容别名；
+  新客户端应统一使用 `/api/v1/*`。
 - 错误统一返回 RFC 7807 `ProblemDetails`，并带稳定 `code`
   （`invalid_query`、`invalid_cursor`、`instrument_not_found`、`range_too_large`、
-  `page_size_exceeded` 等）。
+  `page_size_exceeded`、`data_not_ready`、`calendar_unavailable` 等）。
 
 ## 2. 统一原则
 
@@ -443,7 +451,35 @@ GET /api/v1/coverage?instrumentId=42&from=2026-06-01&to=2026-06-30
 | 409 | `data_not_ready` | 历史 bar/当日 Tick 尚未归档 |
 | 413 | `page_size_exceeded` | 超过最大分页 |
 | 429 | `rate_limited` | 触发限流 |
+| 503 | `calendar_unavailable` | 交易日历目录/文件缺失或无效 |
 | 503 | `source_unavailable` | 数据源暂不可用 |
+
+### 5.10 `GET /api/v1/calendar`
+
+```http
+GET /api/v1/calendar?from=2026-12-01&to=2027-01-31
+```
+
+```json
+{
+  "schemaVersion": 1,
+  "timezone": "Asia/Shanghai",
+  "from": "2026-12-01",
+  "to": "2027-01-31",
+  "coveredFrom": "2025-12-31",
+  "coveredTo": "2027-12-31",
+  "tradingDays": ["2026-12-01", "..."],
+  "nightSessionClosed": ["2026-12-31"],
+  "sources": ["https://www.shfe.cn/services/calenderandholidays/holiday/"],
+  "reviewedAt": "2026-12-27"
+}
+```
+
+- `from`/`to` 省略时返回已加载日历的完整覆盖范围；只提供一端时默认按该年 1 月 1 日
+  或 12 月 31 日补齐。
+- 请求范围超出已加载日历覆盖范围返回 `400 invalid_query`；单次最多 800 天，
+  超过返回 `400 range_too_large`；日历目录缺失或文件无效返回 `503 calendar_unavailable`。
+- `nightSessionClosed` 的日期是夜盘开始日（当晚无夜盘），与 `src/Data/Reference/calendars/README.md` 一致。
 
 ## 6. 数据源路由
 

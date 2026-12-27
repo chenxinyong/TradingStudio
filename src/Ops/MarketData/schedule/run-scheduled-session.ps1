@@ -130,6 +130,17 @@ try {
     if ($Mode -eq "Day") {
         $sessionDate = $today
         $sessionDateText = $sessionDate.ToString("yyyy-MM-dd")
+        if ($sessionDateText -lt $sortedDays[0] -or
+            $sessionDateText -gt $sortedDays[-1]) {
+            Write-Log (
+                ("error Mode=Day asOf={0}: {1} is outside trading calendar " +
+                 "coverage [{2}..{3}]; add the missing calendar file.") -f
+                (Format-Time $now),
+                $sessionDateText,
+                $sortedDays[0],
+                $sortedDays[-1])
+            exit 1
+        }
         if (-not $tradingDays.Contains($sessionDateText)) {
             Write-Log (
                 "skip Mode=Day asOf={0}: {1} is not a trading day." -f
@@ -152,6 +163,17 @@ try {
             $today
         }
         $eveningText = $eveningDate.ToString("yyyy-MM-dd")
+        if ($eveningText -lt $sortedDays[0] -or
+            $eveningText -gt $sortedDays[-1]) {
+            Write-Log (
+                ("error Mode=Night asOf={0}: {1} is outside trading calendar " +
+                 "coverage [{2}..{3}]; add the missing calendar file.") -f
+                (Format-Time $now),
+                $eveningText,
+                $sortedDays[0],
+                $sortedDays[-1])
+            exit 1
+        }
         if (-not $tradingDays.Contains($eveningText)) {
             Write-Log (
                 "skip Mode=Night asOf={0}: {1} is not a trading day." -f
@@ -173,10 +195,10 @@ try {
         }
         if ($null -eq $nextTradingDay) {
             Write-Log (
-                ("skip Mode=Night asOf={0}: no next trading day after {1} " +
-                 "(calendar not extended yet).") -f
+                ("error Mode=Night asOf={0}: no next trading day after {1} " +
+                 "(trading calendar is not extended yet).") -f
                 (Format-Time $now), $eveningText)
-            exit 0
+            exit 1
         }
         $sessionDate = $eveningDate
         $tradingDay = $nextTradingDay
@@ -307,8 +329,14 @@ try {
     if ($exitCode -ne 0) {
         exit $exitCode
     }
-    if ($reportResult -like "PASS*") {
+    if ($reportResult -eq "PASS") {
         exit 0
+    }
+    if ($reportResult -like "PASS*") {
+        Write-Log (
+            "warn Mode={0} root={1}: result={2}; inspect session-report.md." -f
+            $Mode, $root, $reportResult)
+        exit 2
     }
     exit 1
 }

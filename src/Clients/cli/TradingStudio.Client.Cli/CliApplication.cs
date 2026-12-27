@@ -37,6 +37,7 @@ public sealed class CliApplication
         {
             ["doctor"] = [],
             ["capabilities"] = [],
+            ["calendar"] = ["from", "to"],
             ["instruments"] = ["date", "source", "exchange", "product", "symbol"],
             ["coverage"] = ["from", "to", "source", "instrument-id", "exchange", "symbol"],
             ["ticks"] =
@@ -145,6 +146,7 @@ public sealed class CliApplication
             {
                 "doctor" => await RunDoctorAsync(client, settings),
                 "capabilities" => await RunCapabilitiesAsync(client, settings),
+                "calendar" => await RunCalendarAsync(client, parsed, settings),
                 "instruments" => await RunInstrumentsAsync(client, parsed, settings),
                 "coverage" => await RunCoverageAsync(client, parsed, settings),
                 "ticks" => await RunTicksAsync(client, parsed, settings),
@@ -430,6 +432,48 @@ public sealed class CliApplication
         return capabilities.Sources.Count > 0 || settings.AllowEmpty
             ? ExitOk
             : await EmptyResultAsync();
+    }
+
+    private async Task<int> RunCalendarAsync(
+        MarketDataApiClient client,
+        ParsedCli parsed,
+        CliSettings settings)
+    {
+        EnsureOutputFormat(settings, "table", "json");
+        var from = ParseDateOption(parsed, "from");
+        var to = ParseDateOption(parsed, "to");
+        var calendar = await client.GetCalendarAsync(from, to, _cancellationToken);
+        var output = CreateOutput(settings);
+        if (settings.Format == "json")
+        {
+            await output.WriteJsonAsync(
+                calendar,
+                MarketDataJsonContext.Default.MarketTradingCalendar);
+        }
+        else
+        {
+            var nightClosed = new HashSet<string>(
+                calendar.NightSessionClosed,
+                StringComparer.Ordinal);
+            var rows = calendar.TradingDays
+                .Select(day => new[]
+                {
+                    day,
+                    nightClosed.Contains(day) ? "true" : "false"
+                })
+                .ToList();
+            foreach (var day in calendar.NightSessionClosed.Where(
+                day => !calendar.TradingDays.Contains(day, StringComparer.Ordinal)))
+            {
+                rows.Add([day, "true"]);
+            }
+
+            rows.Sort((left, right) => string.CompareOrdinal(left[0], right[0]));
+            await output.WriteTableAsync(["tradingDay", "nightSessionClosed"], rows);
+        }
+
+        await NoteFileAsync(settings);
+        return ExitOk;
     }
 
     private async Task<int> RunInstrumentsAsync(
@@ -1611,6 +1655,7 @@ public sealed class CliApplication
         命令:
           doctor                      检查 API 连通性、数据和配置
           capabilities                查看数据源、覆盖范围和查询限制
+          calendar                    查看交易日历与夜盘关闭日
           instruments                 查看历史合约列表
           coverage                    查看目录级或单合约每日覆盖
           ticks                       查询历史 Tick（支持五档、游标分页、导出）
@@ -1639,6 +1684,7 @@ public sealed class CliApplication
         示例:
           tscli doctor
           tscli capabilities -o json
+          tscli calendar --from 2026-12-01 --to 2027-01-31
           tscli instruments --date 2026-06-30 --exchange SHFE --product AG
           tscli ticks SHFE:AG2607 --date 2026-06-30 --depth 5 --limit 20
           tscli ticks SHFE:AG2607 --date 2026-06-30 --depth 5 --all -f ag2607.csv
@@ -1702,6 +1748,12 @@ public sealed class CliApplication
                   -o table|json|jsonl|csv
                   -f <file>
                   --allow-empty
+                """,
+            "calendar" =>
+                """
+                用法: tscli calendar [--from yyyy-MM-dd --to yyyy-MM-dd] [-o table|json]
+
+                返回交易日列表与夜盘关闭日；不传日期时返回已加载日历覆盖范围。
                 """,
             "instruments" =>
                 """

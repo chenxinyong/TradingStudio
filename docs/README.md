@@ -21,6 +21,7 @@
 - [量化交易引擎设计 V1.0（提案）](architecture/trading-engine.md)
 - [量化交易系统 AI 工程实践：C# 15、.NET 11 与微软 AI 技术栈](quant-ai-engineering-best-practices.md)
 - [TradingStudio 总体架构评估（2026-12-15）](architecture/assessment-2026-12-15.md)
+- [代码级差距审计（2026-12-27）](architecture/gap-audit-2026-12-27.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 
 ## Agents
@@ -40,6 +41,7 @@
 - [品种静态元数据](MarketData/symbols.md)
 - [SignalR 认证](MarketData/api/signalr-authentication.md)
 - [统一行情 API 与 Web/WPF/CLI 接入](MarketData/api/unified-market-data-api.md)
+- [历史 Tick 数据质量检查报告生成说明](MarketData/historical-quality-report.md)
 - [金数源历史 Tick 导入方案](MarketData/plans/JINSHUYUAN_TICK_IMPORT_PLAN.md)
 - [统一 Tick 数据契约](MarketData/tick-contract.md)
 - [Tick 数据湖统一与 2020–2026 回补：验证报告与改进计划](MarketData/plans/TICK_LAKE_UNIFICATION_PLAN.md)
@@ -48,6 +50,10 @@
 - [运维手册](MarketData/observability/runbook.md)
 - [全市场自动订阅](MarketData/observability/universe.md)
 - [性能门禁](MarketData/observability/benchmarks.md)
+
+## 客户端
+
+- [tscli 使用说明](cli/README.md)
 
 ## 历史记录
 

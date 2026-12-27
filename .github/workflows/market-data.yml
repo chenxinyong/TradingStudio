@@ -6,13 +6,17 @@ on:
       - "src/Server/MarketData/**"
       - "src/Server/Tooling/**"
       - "src/Shared/**"
+      - "src/Clients/**"
       - "src/Tests/Server/MarketData/**"
       - "src/Tests/Server/Architecture/**"
+      - "src/Tests/Clients/**"
       - "src/Benchmarks/MarketData/**"
       - "src/Examples/MarketData/**"
       - "src/Ops/**"
       - "src/Data/Reference/**"
       - "docs/MarketData/**"
+      - "docs/cli/**"
+      - "docs/architecture/**"
       - "src/Packages/**"
       - "Directory.Build.props"
       - "Directory.Packages.props"
@@ -25,13 +29,17 @@ on:
       - "src/Server/MarketData/**"
       - "src/Server/Tooling/**"
       - "src/Shared/**"
+      - "src/Clients/**"
       - "src/Tests/Server/MarketData/**"
       - "src/Tests/Server/Architecture/**"
+      - "src/Tests/Clients/**"
       - "src/Benchmarks/MarketData/**"
       - "src/Examples/MarketData/**"
       - "src/Ops/**"
       - "src/Data/Reference/**"
       - "docs/MarketData/**"
+      - "docs/cli/**"
+      - "docs/architecture/**"
       - "src/Packages/**"
       - "Directory.Build.props"
       - "Directory.Packages.props"
@@ -62,6 +70,11 @@ jobs:
         run: dotnet build TradingStudio.sln --configuration Release --no-restore
       - name: Test
         run: dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
+      - name: NativeAOT publish (tscli)
+        run: >
+          dotnet publish
+          src/Clients/cli/TradingStudio.Client.Cli/TradingStudio.Client.Cli.csproj
+          --configuration Release -r win-x64 -o publish/tscli
       - name: Performance gates
         run: >
           dotnet run

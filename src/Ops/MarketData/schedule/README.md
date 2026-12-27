@@ -40,14 +40,17 @@
 | Day | 每天 08:40 | 当天 08:45 | 当天 15:16 | 当天（必须是交易日） | `<RootBase>\yyyyMMdd-day` |
 | Night | 每天 20:40 | 当天 20:45 | 次日 02:35 | 当晚之后的下一个交易日 | `<RootBase>\yyyyMMdd-night` |
 
-- Day：非交易日跳过；`QualityStart/End = 08:40/15:20`，`CollectMinutes = 391`。
+- Day：非交易日跳过（exit 0）；日期超出已加载日历覆盖范围时报错退出（exit 1），
+  不再静默跳过；`QualityStart/End = 08:40/15:20`，`CollectMinutes = 391`。
 - Night：当晚必须是交易日且不在日历 `nightSessionClosed` 列表中；凌晨 00:00–11:59
-  补跑时归属前一晚；找不到下一交易日（日历未覆盖下一年）时跳过。
-  `QualityStart/End = 20:45/次日 02:40`，`CollectMinutes = 350`。
+  补跑时归属前一晚；日期超出日历覆盖范围或找不到下一交易日（日历未续期）时
+  报错退出（exit 1）。`QualityStart/End = 20:45/次日 02:40`，`CollectMinutes = 350`。
 - 每次会话由 `run-marketdata-session.ps1` 完成 Worker 启动、质量检查、`archive-live`
-  归档与报告；调度脚本读取 `session-report.md` 的 `- Result:`，仅 `PASS*` 返回 0。
-- 日历读取 `src\Data\Reference\calendars\*.json` 全部文件；2027 年日历需在
-  2026-12 月底前补充，否则跨年任务会记录 skip。
+  归档与报告；调度脚本读取 `session-report.md` 的 `- Result:`：
+  `PASS` 返回 0，`PASS_WITH_WARNINGS` 返回 2（计划任务结果为 2，提示健康率/重连/
+  登录超时/BarsGap 等异常，需要人工关注），其余失败结果返回 1。
+- 日历读取 `src\Data\Reference\calendars\*.json` 全部文件；2026、2027 年日历已录入，
+  后续年份需在前一年 12 月底前补充。
 
 ## 更新 Lake CLI
 

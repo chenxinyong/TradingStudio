@@ -60,11 +60,11 @@ TradingStudio/
 │  └─ Tests/
 │     ├─ Server/
 │     │  ├─ MarketData/             # 行情测试
-│     │  ├─ Architecture/           # 平台边界测试（预留）
+│     │  ├─ Architecture/           # 平台边界测试
 │     │  ├─ Agents/                 # Agent 测试与评测（预留）
 │     │  ├─ Shared/                 # 共享层测试（预留）
 │     │  └─ Integration/            # 跨模块集成测试（预留）
-│     └─ Clients/                   # 客户端测试（预留）
+│     └─ Clients/                   # 客户端测试
 ├─ docs/
 │  ├─ architecture/
 │  └─ MarketData/
@@ -97,7 +97,7 @@ dotnet build TradingStudio.sln --configuration Release --no-restore
 dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
 ```
 
-当前基线：.NET 11 Release 构建 0 警告 / 0 错误，187 个测试通过。
+当前基线：.NET 11 Release 构建 0 警告 / 0 错误，235 个测试通过。
 
 ## 运行 Worker
 
@@ -113,7 +113,7 @@ $env:SIMNOW_AUTH_CODE = "0000000000000000"
 dotnet run --project src/Server/MarketData/TradingStudio.MarketData.Worker
 ```
 
-Worker 默认在 `http://127.0.0.1:5080` 提供 `/health`、`/metrics`、`/api/schema`、`/api/instruments`、`/api/bars`、`/api/archive/bars` 和 SignalR `/hub/marketdata`。
+Worker 默认在 `http://127.0.0.1:5080` 提供 `/health`、`/metrics`、`/api/schema`、`/api/instruments`、`/api/bars`、`/api/archive/bars`、统一历史查询 `/api/v1/*`（capabilities、calendar、instruments、coverage、ticks、bars）和 SignalR `/hub/marketdata`。
 
 发布 Windows 包：
 

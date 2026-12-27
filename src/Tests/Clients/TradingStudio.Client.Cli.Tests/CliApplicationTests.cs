@@ -69,6 +69,41 @@ public sealed class CliApplicationTests
     }
 
     [Test]
+    public async Task CalendarOutputsTradingDaysAndNightClosures()
+    {
+        _handler.Responder = _ => JsonResponse(
+            new MarketTradingCalendar(
+                1,
+                "Asia/Shanghai",
+                "2026-12-01",
+                "2027-01-31",
+                "2026-01-01",
+                "2027-12-31",
+                ["2026-12-31", "2027-01-04"],
+                ["2026-12-31"],
+                ["https://example.test/calendar"],
+                "2026-12-27"));
+        var (code, stdout, stderr) = await RunAsync(
+            ["calendar", "--from", "2026-12-01", "--to", "2027-01-31"]);
+
+        Assert.That(code, Is.EqualTo(0), stderr);
+        Assert.That(stdout, Does.Contain("2026-12-31"));
+        Assert.That(stdout, Does.Contain("2027-01-04"));
+        Assert.That(stdout, Does.Contain("true"));
+        Assert.That(
+            _handler.Requests[0].AbsolutePath,
+            Is.EqualTo("/api/v1/calendar"));
+        Assert.That(
+            _handler.Requests[0].Query,
+            Does.Contain("from=2026-12-01"));
+
+        var (jsonCode, jsonOut, _) = await RunAsync(["calendar", "-o", "json"]);
+        Assert.That(jsonCode, Is.EqualTo(0));
+        Assert.That(jsonOut, Does.Contain("\"tradingDays\""));
+        Assert.That(jsonOut, Does.Contain("\"nightSessionClosed\""));
+    }
+
+    [Test]
     public async Task InstrumentsJsonReturnsArray()
     {
         _handler.Responder = _ => JsonResponse(new[] { CreateInstrument() });

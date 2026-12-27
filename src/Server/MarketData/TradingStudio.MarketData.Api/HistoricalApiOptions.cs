@@ -26,5 +26,12 @@ public sealed class HistoricalApiOptions
 
     public int MaxBarCount { get; set; } = 20_000;
 
+    /// <summary>
+    /// 交易日历目录（包含 YYYY.json）。相对路径相对于程序目录解析。
+    /// </summary>
+    public string CalendarPath { get; set; } = "calendars";
+
+    public int MaxCalendarRangeDays { get; set; } = 800;
+
     public int QueryTimeoutSeconds { get; set; } = 20;
 }

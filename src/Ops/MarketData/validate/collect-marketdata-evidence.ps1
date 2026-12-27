@@ -37,7 +37,13 @@ param(
     [string]$OutputDirectory = "",
 
     [Parameter(Mandatory = $false)]
-    [switch]$AllowUnreachableAtEnd
+    [switch]$AllowUnreachableAtEnd,
+
+    [Parameter(Mandatory = $false)]
+    [double]$MinHealthUptimePercent = 90.0,
+
+    [Parameter(Mandatory = $false)]
+    [int]$MaxReconnects = 20
 )
 
 $ErrorActionPreference = "Stop"
@@ -201,6 +207,17 @@ function Write-Summary {
         0
     }
 
+    $degradedReasons = New-Object System.Collections.Generic.List[string]
+    if ($samples.Count -gt 0 -and $healthy -gt 0 -and
+        $uptime -lt $MinHealthUptimePercent) {
+        $degradedReasons.Add(
+            "health uptime $uptime% below $MinHealthUptimePercent%")
+    }
+    if ($totalReconnects -gt $MaxReconnects) {
+        $degradedReasons.Add(
+            "reconnects $totalReconnects exceed $MaxReconnects")
+    }
+
     $result = "PASS"
     if ($samples.Count -eq 0 -or $healthy -eq 0) {
         $result = "FAIL"
@@ -211,7 +228,8 @@ function Write-Summary {
     elseif ($totalRejected -gt 0 -or
             $totalRawDropped -gt 0 -or
             $totalBarsDropped -gt 0 -or
-            $totalPushDropped -gt 0) {
+            $totalPushDropped -gt 0 -or
+            $degradedReasons.Count -gt 0) {
         $result = "WARN"
     }
     elseif ($null -eq $last -or $last.HealthCode -ne 200) {
@@ -257,6 +275,7 @@ function Write-Summary {
 - Segments: $($segments.Count)
 - Restarts detected: $restartCount
 - Total ticks: $totalTicks
+- Degraded checks: $(if ($degradedReasons.Count -gt 0) { $degradedReasons -join "; " } else { "none" })
 - Result: $result
 
 ## Totals
@@ -278,7 +297,8 @@ $($segmentRows -join "`n")
 
 ## Notes
 
-- PASS requires healthy samples, increasing ticks, and no rejected/dropped deltas.
+- PASS requires healthy samples, increasing ticks, no rejected/dropped deltas,
+  health uptime >= MinHealthUptimePercent, and reconnects <= MaxReconnects.
 - WARN_NO_TICKS is expected outside trading sessions or before the first tick.
 - A new segment starts when process start time changes or a cumulative counter decreases.
 - With -AllowUnreachableAtEnd, a healthy session that ends while the Worker is stopped yields PASS_EXPECTED_STOP.

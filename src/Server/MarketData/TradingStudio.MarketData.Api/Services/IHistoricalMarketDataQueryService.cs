@@ -2,6 +2,11 @@ namespace TradingStudio.MarketData.Api;
 
 public interface IHistoricalMarketDataQueryService
 {
+    ValueTask<TradingCalendarResponse> GetCalendarAsync(
+        DateOnly? from,
+        DateOnly? to,
+        CancellationToken cancellationToken);
+
     ValueTask<CapabilitiesResponse> GetCapabilitiesAsync(
         CancellationToken cancellationToken);
 

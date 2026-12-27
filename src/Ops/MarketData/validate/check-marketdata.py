@@ -66,6 +66,11 @@ def main():
     parser.add_argument("--start", required=True, help="ISO 8601 start with offset")
     parser.add_argument("--end", required=True, help="ISO 8601 end with offset")
     parser.add_argument("--output", default="", help="Markdown output path")
+    parser.add_argument(
+        "--max-bars-gap-ratio",
+        type=float,
+        default=0.05,
+        help="Warn when BarsGap / BarsTotal exceeds this ratio (default 0.05)")
     args = parser.parse_args()
 
     database = Path(args.database).resolve()
@@ -213,6 +218,12 @@ def main():
                 warnings.append("Receive time precedes exchange time by >2s.")
             if bars_table and bars_total == 0:
                 warnings.append("No 1m bars in the requested range.")
+            if bars_table and bars_total > 0:
+                gap_ratio = bars_gap / bars_total
+                if gap_ratio > args.max_bars_gap_ratio:
+                    warnings.append(
+                        f"BarsGap {bars_gap} is {gap_ratio:.2%} of BarsTotal "
+                        f"{bars_total} (threshold {args.max_bars_gap_ratio:.0%}).")
             if warnings:
                 result = "WARN"
 

@@ -68,6 +68,15 @@ param(
     [switch]$AttachExistingWorker,
 
     [Parameter(Mandatory = $false)]
+    [double]$MinHealthUptimePercent = 90.0,
+
+    [Parameter(Mandatory = $false)]
+    [int]$MaxReconnects = 20,
+
+    [Parameter(Mandatory = $false)]
+    [double]$MaxBarsGapRatio = 0.05,
+
+    [Parameter(Mandatory = $false)]
     [switch]$DryRun
 )
 
@@ -259,7 +268,9 @@ function Start-Collector {
         "-DurationMinutes", "$CollectMinutes",
         "-IntervalSeconds", "15",
         "-OutputDirectory", $evidenceDirectory,
-        "-AllowUnreachableAtEnd"
+        "-AllowUnreachableAtEnd",
+        "-MinHealthUptimePercent", "$MinHealthUptimePercent",
+        "-MaxReconnects", "$MaxReconnects"
     )
     $collector = Start-Process `
         -FilePath powershell.exe `
@@ -342,6 +353,19 @@ function Get-LogCount {
     ).Count
 }
 
+function Get-EvidenceValue {
+    param([string]$Pattern)
+    if (-not (Test-Path $collectorSummary)) {
+        return $null
+    }
+    $text = Get-Content $collectorSummary -Raw
+    $match = [regex]::Match($text, $Pattern)
+    if ($match.Success) {
+        return $match.Groups[1].Value.Trim()
+    }
+    return $null
+}
+
 function Write-SessionReport {
     $summaryResult = Get-SummaryResult
     $qualityExit = $script:qualityExitCode
@@ -356,16 +380,95 @@ function Write-SessionReport {
             $health = $null
         }
     }
+    $warnings = New-Object System.Collections.Generic.List[string]
+    $healthUptimeText = Get-EvidenceValue '(?m)^- Health uptime:\s*([0-9.]+)%'
+    $healthUptime = if ($null -ne $healthUptimeText) {
+        [double]$healthUptimeText
+    } else {
+        $null
+    }
+    $reconnectsText = Get-EvidenceValue '(?m)^\|\s*Reconnects\s*\|\s*([0-9]+)\s*\|'
+    $reconnects = if ($null -ne $reconnectsText) {
+        [int]$reconnectsText
+    } else {
+        $null
+    }
+    $loginTimeouts = Get-LogCount "MD 登录超时"
+    [double]$barsTotalValue = 0
+    [double]$barsGapValue = 0
+    $barsGapRatio = $null
+    $barsTotalText = Get-QualityValue "BarsTotal"
+    $barsGapText = Get-QualityValue "BarsGap"
+    if ([double]::TryParse($barsTotalText, [ref]$barsTotalValue) -and
+        [double]::TryParse($barsGapText, [ref]$barsGapValue) -and
+        $barsTotalValue -gt 0) {
+        $barsGapRatio = $barsGapValue / $barsTotalValue
+    }
+
+    if ($summaryResult -eq "WARN") {
+        $warnings.Add("Collector evidence result is WARN.")
+    }
+    if ($null -ne $healthUptime -and
+        $healthUptime -lt $MinHealthUptimePercent) {
+        $warnings.Add((
+            "Health uptime {0}% below {1}%." -f
+            $healthUptime, $MinHealthUptimePercent))
+    }
+    if ($null -ne $reconnects -and $reconnects -gt $MaxReconnects) {
+        $warnings.Add((
+            "Reconnects {0} exceed {1}." -f $reconnects, $MaxReconnects))
+    }
+    if ($loginTimeouts -gt 0) {
+        $warnings.Add(("MD login timeouts: {0}." -f $loginTimeouts))
+    }
+    if ($null -ne $barsGapRatio -and
+        $barsGapRatio -gt $MaxBarsGapRatio) {
+        $warnings.Add((
+            "BarsGap ratio {0:P2} exceeds {1:P0}." -f
+            $barsGapRatio, $MaxBarsGapRatio))
+    }
+
     $archiveOk = ($archiveExit -eq 0) -or $SkipArchive
+    $collectorOk = $summaryResult -in @(
+        "PASS",
+        "PASS_EXPECTED_STOP",
+        "WARN"
+    )
     $result = "FAIL"
-    if (($summaryResult -eq "PASS" -or $summaryResult -eq "PASS_EXPECTED_STOP") -and
-        $archiveOk) {
+    if ($collectorOk -and $archiveOk) {
         if ($qualityResult -eq "PASS") {
-            $result = "PASS"
+            $result = if ($warnings.Count -gt 0) {
+                "PASS_WITH_WARNINGS"
+            } else {
+                "PASS"
+            }
         }
         elseif ($qualityResult -eq "WARN") {
             $result = "PASS_WITH_WARNINGS"
+            if ($warnings.Count -eq 0) {
+                $warnings.Add("Quality result is WARN.")
+            }
         }
+    }
+    $warningsText = if ($warnings.Count -gt 0) {
+        ($warnings | ForEach-Object { "- $_" }) -join "`n"
+    } else {
+        "- none"
+    }
+    $healthUptimeDisplay = if ($null -ne $healthUptime) {
+        "$healthUptime%"
+    } else {
+        "n/a"
+    }
+    $reconnectsDisplay = if ($null -ne $reconnects) {
+        "$reconnects"
+    } else {
+        "n/a"
+    }
+    $barsGapRatioDisplay = if ($null -ne $barsGapRatio) {
+        "{0:P2}" -f $barsGapRatio
+    } else {
+        "n/a"
     }
 
     $healthText = "n/a"
@@ -397,6 +500,10 @@ function Write-SessionReport {
 - Quality exit: $qualityExit
 - Quality result: $qualityResult
 - Archive exit: $script:archiveExitCode
+- Health uptime: $healthUptimeDisplay
+- Reconnects: $reconnectsDisplay
+- MD login timeouts: $loginTimeouts
+- BarsGap ratio: $barsGapRatioDisplay
 - Result: $result
 
 ## Quality
@@ -412,6 +519,10 @@ function Write-SessionReport {
 | BarsTotal | $(Get-QualityValue "BarsTotal") |
 | BarsComplete | $(Get-QualityValue "BarsComplete") |
 | BarsGap | $(Get-QualityValue "BarsGap") |
+
+## Warnings
+
+$warningsText
 
 ## Worker health snapshot
 

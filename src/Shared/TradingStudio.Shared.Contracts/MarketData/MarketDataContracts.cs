@@ -139,6 +139,18 @@ public sealed record MarketBarList(
     DateTimeOffset End,
     IReadOnlyList<MarketBar> Bars);
 
+public sealed record MarketTradingCalendar(
+    int SchemaVersion,
+    string Timezone,
+    string From,
+    string To,
+    string CoveredFrom,
+    string CoveredTo,
+    IReadOnlyList<string> TradingDays,
+    IReadOnlyList<string> NightSessionClosed,
+    IReadOnlyList<string> Sources,
+    string? ReviewedAt);
+
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     PropertyNameCaseInsensitive = true)]
@@ -153,6 +165,7 @@ public sealed record MarketBarList(
 [JsonSerializable(typeof(MarketBar))]
 [JsonSerializable(typeof(MarketDepthLevel))]
 [JsonSerializable(typeof(MarketCoverageDay))]
+[JsonSerializable(typeof(MarketTradingCalendar))]
 public sealed partial class MarketDataJsonContext : JsonSerializerContext
 {
 }

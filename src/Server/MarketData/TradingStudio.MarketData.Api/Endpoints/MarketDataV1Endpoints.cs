@@ -8,6 +8,27 @@ public static class MarketDataV1Endpoints
     public static WebApplication MapMarketDataV1Endpoints(this WebApplication app)
     {
         app.MapGet(
+                "/api/v1/calendar",
+                async Task<Ok<TradingCalendarResponse>> (
+                    DateOnly? from,
+                    DateOnly? to,
+                    IHistoricalMarketDataQueryService service,
+                    CancellationToken cancellationToken) =>
+                    TypedResults.Ok(
+                        await service.GetCalendarAsync(
+                            from,
+                            to,
+                            cancellationToken)))
+            .WithName("GetMarketDataCalendar")
+            .WithSummary("Get trading calendar and night-session closures")
+            .WithDescription(
+                "Returns trading days and night-session closed dates from the loaded reference calendar.")
+            .Produces<TradingCalendarResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(ApiKeyPolicies.Read);
+
+        app.MapGet(
                 "/api/v1/capabilities",
                 async Task<Ok<CapabilitiesResponse>> (
                     IHistoricalMarketDataQueryService service,
@@ -114,6 +135,7 @@ public static class MarketDataV1Endpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireAuthorization(ApiKeyPolicies.Read);
 
         app.MapGet(
@@ -150,6 +172,7 @@ public static class MarketDataV1Endpoints
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .RequireAuthorization(ApiKeyPolicies.Read);
 
         return app;

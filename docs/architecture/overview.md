@@ -127,7 +127,7 @@ SignalR。Worker 进程内托管 API，避免两个进程同时打开同一个 D
 ## 质量门禁
 
 - `dotnet build TradingStudio.sln -c Release`：0 警告、0 错误。
-- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 187 个）。
+- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 235 个）。
 - `src/Benchmarks/MarketData`：性能门禁退出码 0。
 - CI 在 `windows-latest` 上执行上述步骤，见
   [`.github/workflows/market-data.yml`](../../.github/workflows/market-data.yml)。

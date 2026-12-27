@@ -161,6 +161,64 @@ public sealed class TradingCalendarTests
         });
     }
 
+    [Test]
+    public void LoadsReviewed2027CalendarData()
+    {
+        var directory = Path.Combine(
+            AppContext.BaseDirectory,
+            "data",
+            "calendars");
+        var calendar = TradingCalendarLoader.Load(
+            directory,
+            NullLogger.Instance);
+
+        Assert.That(calendar, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                calendar!.IsTradingDay(new DateOnly(2027, 1, 4)),
+                Is.True);
+            Assert.That(
+                calendar.IsTradingDay(new DateOnly(2027, 1, 1)),
+                Is.False);
+            Assert.That(
+                calendar.IsTradingDay(new DateOnly(2027, 2, 5)),
+                Is.False);
+            Assert.That(
+                calendar.IsTradingDay(new DateOnly(2027, 2, 15)),
+                Is.True);
+            Assert.That(
+                calendar.IsNightSessionClosed(new DateOnly(2026, 12, 31)),
+                Is.True);
+            Assert.That(
+                calendar.IsNightSessionClosed(new DateOnly(2027, 2, 4)),
+                Is.True);
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2026, 12, 31)),
+                Is.EqualTo(new DateOnly(2027, 1, 4)));
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2027, 4, 2)),
+                Is.EqualTo(new DateOnly(2027, 4, 6)));
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2027, 4, 30)),
+                Is.EqualTo(new DateOnly(2027, 5, 6)));
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2027, 6, 8)),
+                Is.EqualTo(new DateOnly(2027, 6, 10)));
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2027, 9, 14)),
+                Is.EqualTo(new DateOnly(2027, 9, 16)));
+            Assert.That(
+                calendar.NextTradingDay(new DateOnly(2027, 9, 30)),
+                Is.EqualTo(new DateOnly(2027, 10, 8)));
+            Assert.That(
+                calendar.TradingDays.Count(day => day.Year == 2027),
+                Is.EqualTo(243));
+            Assert.Throws<InvalidOperationException>(() =>
+                calendar.NextTradingDay(new DateOnly(2027, 12, 31)));
+        });
+    }
+
     private static DateTimeOffset MarketTime(
         int year,
         int month,

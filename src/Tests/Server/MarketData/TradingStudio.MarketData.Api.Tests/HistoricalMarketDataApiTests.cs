@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using NUnit.Framework;
 using TradingStudio.MarketData.Archive.Parquet;
@@ -12,6 +13,7 @@ namespace TradingStudio.MarketData.Api.Tests;
 public sealed class HistoricalMarketDataApiTests
 {
     private string _lakeRoot = null!;
+    private string _calendarRoot = null!;
     private HistoricalApiFactory _factory = null!;
     private HttpClient _client = null!;
 
@@ -24,7 +26,26 @@ public sealed class HistoricalMarketDataApiTests
             Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(_lakeRoot);
         await WriteSampleLakeAsync(_lakeRoot);
-        _factory = new HistoricalApiFactory(_lakeRoot);
+        _calendarRoot = Path.Combine(_lakeRoot, "calendars");
+        Directory.CreateDirectory(_calendarRoot);
+        await File.WriteAllTextAsync(
+            Path.Combine(_calendarRoot, "2026.json"),
+            """
+            {
+              "schemaVersion": 1,
+              "year": 2026,
+              "timezone": "Asia/Shanghai",
+              "tradingDays": ["2026-06-30", "2026-07-01"],
+              "nightSessionClosed": ["2026-06-30"],
+              "sources": ["https://example.test/calendar"],
+              "reviewedAt": "2026-06-01"
+            }
+            """);
+        _factory = new HistoricalApiFactory(
+            _lakeRoot,
+            _calendarRoot,
+            new FixedTimeProvider(
+                new DateTimeOffset(2026, 7, 2, 2, 0, 0, TimeSpan.Zero)));
         _client = _factory.CreateClient();
     }
 
@@ -166,6 +187,55 @@ public sealed class HistoricalMarketDataApiTests
         Assert.That(page.Ticks, Has.Count.EqualTo(1));
         Assert.That(page.Ticks[0].Source, Is.EqualTo("live"));
         Assert.That(page.Ticks[0].Bids, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task CalendarReturnsTradingDaysAndNightClosures()
+    {
+        var calendar = await _client.GetFromJsonAsync<TradingCalendarResponse>(
+            "/api/v1/calendar?from=2026-06-30&to=2026-07-01");
+
+        Assert.That(calendar, Is.Not.Null);
+        Assert.Multiple(() =>
+        {
+            Assert.That(calendar!.SchemaVersion, Is.EqualTo(1));
+            Assert.That(calendar.Timezone, Is.EqualTo("Asia/Shanghai"));
+            Assert.That(calendar.From, Is.EqualTo("2026-06-30"));
+            Assert.That(calendar.To, Is.EqualTo("2026-07-01"));
+            Assert.That(calendar.CoveredFrom, Is.EqualTo("2026-06-30"));
+            Assert.That(calendar.CoveredTo, Is.EqualTo("2026-07-01"));
+            Assert.That(
+                calendar.TradingDays,
+                Is.EqualTo(new[] { "2026-06-30", "2026-07-01" }));
+            Assert.That(
+                calendar.NightSessionClosed,
+                Is.EqualTo(new[] { "2026-06-30" }));
+            Assert.That(calendar.Sources, Does.Contain("https://example.test/calendar"));
+            Assert.That(calendar.ReviewedAt, Is.EqualTo("2026-06-01"));
+        });
+
+        var outOfCoverage = await _client.GetAsync(
+            "/api/v1/calendar?from=2027-01-01&to=2027-01-31");
+        await AssertProblemAsync(outOfCoverage, HttpStatusCode.BadRequest, "invalid_query");
+    }
+
+    [Test]
+    public async Task TodayQueryReturnsDataNotReady()
+    {
+        var ticks = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-07-02&source=auto");
+        await AssertProblemAsync(ticks, HttpStatusCode.Conflict, "data_not_ready");
+
+        var bars = await _client.GetAsync(
+            "/api/v1/bars?instrumentId=1783237472&tradingDay=2026-07-02" +
+            "&resolution=Minute&source=live");
+        await AssertProblemAsync(bars, HttpStatusCode.Conflict, "data_not_ready");
+
+        var explicitHistory = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-07-02&source=jinshuyuan");
+        Assert.That(
+            explicitHistory.StatusCode,
+            Is.EqualTo(HttpStatusCode.OK));
     }
 
     [Test]
@@ -366,19 +436,30 @@ public sealed class HistoricalMarketDataApiTests
             SchemaVersion = HistoricalTickParquetStore.CurrentSchemaVersion
         };
 
-    private sealed class HistoricalApiFactory(string lakeRoot)
+    private sealed class HistoricalApiFactory(
+        string lakeRoot,
+        string calendarRoot,
+        TimeProvider timeProvider)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.ConfigureServices(services =>
             {
+                services.RemoveAll<TimeProvider>();
+                services.AddSingleton(timeProvider);
                 services.PostConfigure<HistoricalApiOptions>(options =>
                 {
                     options.LakeRoot = lakeRoot;
+                    options.CalendarPath = calendarRoot;
                     options.SourcePriority = ["jinshuyuan", "live"];
                 });
             });
         }
+    }
+
+    private sealed class FixedTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => utcNow;
     }
 }

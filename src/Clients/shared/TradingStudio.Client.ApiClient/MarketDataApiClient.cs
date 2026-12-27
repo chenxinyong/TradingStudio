@@ -68,6 +68,20 @@ public sealed class MarketDataApiClient : IDisposable
             MarketDataJsonContext.Default.MarketCapabilities,
             cancellationToken);
 
+    public Task<MarketTradingCalendar> GetCalendarAsync(
+        DateOnly? from = null,
+        DateOnly? to = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new QueryBuilder();
+        query.AddDate("from", from);
+        query.AddDate("to", to);
+        return GetJsonAsync(
+            "/api/v1/calendar" + query.Build(),
+            MarketDataJsonContext.Default.MarketTradingCalendar,
+            cancellationToken);
+    }
+
     public async Task<IReadOnlyList<MarketInstrument>> GetInstrumentsAsync(
         DateOnly? tradingDay = null,
         string? source = null,

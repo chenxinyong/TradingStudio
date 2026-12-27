@@ -13,4 +13,9 @@
     <ProjectReference Include="..\TradingStudio.MarketData.Observability\TradingStudio.MarketData.Observability.csproj" />
     <ProjectReference Include="..\TradingStudio.MarketData.Persistence.DuckDB\TradingStudio.MarketData.Persistence.DuckDB.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\..\..\..\src\Data\Reference\calendars\*.json"
+          Link="calendars\%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

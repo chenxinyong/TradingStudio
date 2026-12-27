@@ -118,6 +118,18 @@ public sealed record HistoricalMarketBarResponse(
     string Quality,
     int SchemaVersion);
 
+public sealed record TradingCalendarResponse(
+    int SchemaVersion,
+    string Timezone,
+    string From,
+    string To,
+    string CoveredFrom,
+    string CoveredTo,
+    IReadOnlyList<string> TradingDays,
+    IReadOnlyList<string> NightSessionClosed,
+    IReadOnlyList<string> Sources,
+    string? ReviewedAt);
+
 public sealed record MarketBarV1ListResponse(
     long InstrumentId,
     string RequestedSource,
