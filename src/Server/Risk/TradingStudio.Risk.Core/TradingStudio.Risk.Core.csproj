@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\TradingStudio.Risk.Abstractions\TradingStudio.Risk.Abstractions.csproj" />
+    <ProjectReference Include="..\..\..\Shared\TradingStudio.Shared.Contracts\TradingStudio.Shared.Contracts.csproj" />
+  </ItemGroup>
+</Project>

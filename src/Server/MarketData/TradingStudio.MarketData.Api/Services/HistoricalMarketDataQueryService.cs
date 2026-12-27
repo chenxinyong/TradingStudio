@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.Extensions.Options;
 using TradingStudio.MarketData.Archive.Parquet;
 using TradingStudio.MarketData.Persistence.DuckDB;
@@ -27,40 +26,32 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         "Hour"
     ];
 
-    private static readonly JsonSerializerOptions CalendarJsonOptions =
-        new(JsonSerializerDefaults.Web);
-
     private readonly HistoricalApiOptions _options;
     private readonly DuckDbHistoricalLakeQueryStore _store;
     private readonly TimeProvider _timeProvider;
+    private readonly MarketCalendarProvider _calendarProvider;
     private readonly string _lakeRoot;
-    private readonly string _calendarDirectory;
     private readonly SemaphoreSlim _catalogGate = new(1, 1);
-    private readonly SemaphoreSlim _calendarGate = new(1, 1);
     private readonly ConcurrentDictionary<string, IReadOnlyList<MarketInstrumentV1Response>>
         _instrumentCache = new(StringComparer.Ordinal);
     private volatile CachedCatalog? _catalog;
-    private volatile CachedCalendar? _calendar;
 
     public HistoricalMarketDataQueryService(
         IOptions<HistoricalApiOptions> options,
         DuckDbHistoricalLakeQueryStore store,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        MarketCalendarProvider calendarProvider)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(timeProvider);
+        ArgumentNullException.ThrowIfNull(calendarProvider);
         _options = options.Value;
         _store = store;
         _timeProvider = timeProvider;
+        _calendarProvider = calendarProvider;
         ArgumentException.ThrowIfNullOrWhiteSpace(_options.LakeRoot);
         _lakeRoot = Path.GetFullPath(_options.LakeRoot);
-        ArgumentException.ThrowIfNullOrWhiteSpace(_options.CalendarPath);
-        _calendarDirectory = Path.IsPathRooted(_options.CalendarPath)
-            ? Path.GetFullPath(_options.CalendarPath)
-            : Path.GetFullPath(Path.Combine(
-                AppContext.BaseDirectory,
-                _options.CalendarPath));
     }
 
     public async ValueTask<CapabilitiesResponse> GetCapabilitiesAsync(
@@ -97,8 +88,8 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
             SupportedResolutions,
             new CapabilitiesLimitsResponse(
                 _options.MaxTickPageSize,
-                200,
-                200,
+                _options.MaxInstrumentsPerLatest,
+                _options.MaxInstrumentsPerStream,
                 _options.MaxDepthFiveRangeDays));
     }
 
@@ -108,7 +99,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         CancellationToken cancellationToken)
     {
         using var timeout = CreateTimeout(cancellationToken);
-        var calendar = await LoadCalendarAsync(timeout.Token);
+        var calendar = await _calendarProvider.LoadAsync(timeout.Token);
         var coveredFrom = calendar.TradingDays[0];
         var coveredTo = calendar.TradingDays[^1];
         var requestedFrom = from ?? (to.HasValue
@@ -1074,136 +1065,6 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         };
     }
 
-    private async ValueTask<CachedCalendar> LoadCalendarAsync(
-        CancellationToken cancellationToken)
-    {
-        if (!Directory.Exists(_calendarDirectory))
-        {
-            throw new MarketDataApiException(
-                StatusCodes.Status503ServiceUnavailable,
-                "calendar_unavailable",
-                $"交易日历目录不存在：{_calendarDirectory}。");
-        }
-
-        var files = Directory
-            .EnumerateFiles(_calendarDirectory, "*.json", SearchOption.TopDirectoryOnly)
-            .OrderBy(path => path, StringComparer.Ordinal)
-            .ToArray();
-        if (files.Length == 0)
-        {
-            throw new MarketDataApiException(
-                StatusCodes.Status503ServiceUnavailable,
-                "calendar_unavailable",
-                $"交易日历目录没有 JSON 文件：{_calendarDirectory}。");
-        }
-
-        var lastWriteUtc = files.Max(File.GetLastWriteTimeUtc);
-        var cached = _calendar;
-        if (cached is not null &&
-            string.Equals(cached.Directory, _calendarDirectory, StringComparison.Ordinal) &&
-            cached.LastWriteUtc == lastWriteUtc &&
-            cached.FileCount == files.Length)
-        {
-            return cached;
-        }
-
-        await _calendarGate.WaitAsync(cancellationToken);
-        try
-        {
-            cached = _calendar;
-            if (cached is not null &&
-                string.Equals(cached.Directory, _calendarDirectory, StringComparison.Ordinal) &&
-                cached.LastWriteUtc == lastWriteUtc &&
-                cached.FileCount == files.Length)
-            {
-                return cached;
-            }
-
-            var tradingDays = new SortedSet<DateOnly>();
-            var nightClosed = new SortedSet<DateOnly>();
-            var sources = new List<string>();
-            string? timezone = null;
-            DateOnly? reviewedAt = null;
-            foreach (var file in files)
-            {
-                CalendarDocument? document;
-                try
-                {
-                    var json = await File.ReadAllTextAsync(file, cancellationToken);
-                    document = JsonSerializer.Deserialize<CalendarDocument>(
-                        json,
-                        CalendarJsonOptions);
-                }
-                catch (JsonException exception)
-                {
-                    throw new MarketDataApiException(
-                        StatusCodes.Status503ServiceUnavailable,
-                        "calendar_unavailable",
-                        $"交易日历文件无效：{Path.GetFileName(file)}：{exception.Message}");
-                }
-
-                if (document?.TradingDays is null || document.TradingDays.Length == 0)
-                {
-                    continue;
-                }
-
-                foreach (var day in document.TradingDays)
-                {
-                    tradingDays.Add(day);
-                }
-
-                if (document.NightSessionClosed is not null)
-                {
-                    foreach (var day in document.NightSessionClosed)
-                    {
-                        nightClosed.Add(day);
-                    }
-                }
-
-                if (!string.IsNullOrWhiteSpace(document.Timezone))
-                {
-                    timezone ??= document.Timezone;
-                }
-
-                if (document.Sources is not null)
-                {
-                    sources.AddRange(document.Sources.Where(
-                        source => !string.IsNullOrWhiteSpace(source)));
-                }
-
-                if (document.ReviewedAt.HasValue &&
-                    (!reviewedAt.HasValue || document.ReviewedAt > reviewedAt))
-                {
-                    reviewedAt = document.ReviewedAt;
-                }
-            }
-
-            if (tradingDays.Count == 0)
-            {
-                throw new MarketDataApiException(
-                    StatusCodes.Status503ServiceUnavailable,
-                    "calendar_unavailable",
-                    $"交易日历目录没有有效交易日：{_calendarDirectory}。");
-            }
-
-            var loaded = new CachedCalendar(
-                _calendarDirectory,
-                lastWriteUtc,
-                files.Length,
-                timezone ?? "Asia/Shanghai",
-                tradingDays.ToArray(),
-                nightClosed.ToArray(),
-                sources.Distinct(StringComparer.Ordinal).ToArray(),
-                reviewedAt);
-            _calendar = loaded;
-            return loaded;
-        }
-        finally
-        {
-            _calendarGate.Release();
-        }
-    }
-
     private async ValueTask ThrowIfTodayDataNotReadyAsync(
         string normalizedSource,
         DateOnly? tradingDay,
@@ -1221,7 +1082,7 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         var currentTradingDay = today;
         try
         {
-            var calendar = await LoadCalendarAsync(cancellationToken);
+            var calendar = await _calendarProvider.LoadAsync(cancellationToken);
             var isTradingDay = Array.BinarySearch(calendar.TradingDays, today) >= 0;
             if (now.TimeOfDay >= new TimeSpan(20, 45, 0) &&
                 isTradingDay &&
@@ -1328,23 +1189,4 @@ public sealed class HistoricalMarketDataQueryService : IHistoricalMarketDataQuer
         DateTime LastWriteUtc,
         long Length,
         CoverageCatalog Catalog);
-
-    private sealed record CachedCalendar(
-        string Directory,
-        DateTime LastWriteUtc,
-        int FileCount,
-        string Timezone,
-        DateOnly[] TradingDays,
-        DateOnly[] NightSessionClosed,
-        string[] Sources,
-        DateOnly? ReviewedAt);
-
-    private sealed record CalendarDocument(
-        int SchemaVersion,
-        int Year,
-        string? Timezone,
-        DateOnly[]? TradingDays,
-        DateOnly[]? NightSessionClosed,
-        string[]? Sources,
-        DateOnly? ReviewedAt);
 }

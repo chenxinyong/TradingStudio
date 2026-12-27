@@ -1,12 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using NUnit.Framework;
+using TradingStudio.MarketData.Abstractions;
 using TradingStudio.MarketData.Archive.Parquet;
+using TradingStudio.MarketData.Consumer;
 
 namespace TradingStudio.MarketData.Api.Tests;
 
@@ -36,7 +40,7 @@ public sealed class HistoricalMarketDataApiTests
               "year": 2026,
               "timezone": "Asia/Shanghai",
               "tradingDays": ["2026-06-30", "2026-07-01"],
-              "nightSessionClosed": ["2026-06-30"],
+              "nightSessionClosed": ["2026-07-01"],
               "sources": ["https://example.test/calendar"],
               "reviewedAt": "2026-06-01"
             }
@@ -209,7 +213,7 @@ public sealed class HistoricalMarketDataApiTests
                 Is.EqualTo(new[] { "2026-06-30", "2026-07-01" }));
             Assert.That(
                 calendar.NightSessionClosed,
-                Is.EqualTo(new[] { "2026-06-30" }));
+                Is.EqualTo(new[] { "2026-07-01" }));
             Assert.That(calendar.Sources, Does.Contain("https://example.test/calendar"));
             Assert.That(calendar.ReviewedAt, Is.EqualTo("2026-06-01"));
         });
@@ -236,6 +240,115 @@ public sealed class HistoricalMarketDataApiTests
         Assert.That(
             explicitHistory.StatusCode,
             Is.EqualTo(HttpStatusCode.OK));
+    }
+
+    [Test]
+    public async Task LatestTicksReturnsInMemorySnapshotWithDepth()
+    {
+        var consumer = new TestConsumer();
+        consumer.Instruments.Add(new MarketInstrument(
+            new InstrumentId(1783237472),
+            "CN",
+            "SHFE",
+            "AG",
+            "AG2702",
+            SecurityType.Future,
+            "CNY",
+            new DateOnly(2026, 7, 15),
+            null,
+            null,
+            DateTimeOffset.UtcNow));
+        using var factory = new HistoricalApiFactory(
+            _lakeRoot,
+            _calendarRoot,
+            new FixedTimeProvider(
+                new DateTimeOffset(2026, 7, 2, 2, 0, 0, TimeSpan.Zero)),
+            consumer);
+        using var client = factory.CreateClient();
+        var exchangeTime = new DateTimeOffset(
+            2026,
+            6,
+            30,
+            21,
+            0,
+            0,
+            TimeSpan.FromHours(8));
+        await consumer.PublishAsync(new MarketDataEnvelope(
+                Header(exchangeTime, MarketEventKind.Quote),
+                new QuoteEvent(14100m, 5, 14101m, 3)));
+        await consumer.PublishAsync(new MarketDataEnvelope(
+                Header(exchangeTime, MarketEventKind.Trade),
+                new TradeEvent(14100m, 1, 100, 1_000_000m, TradeDirection.Unknown)));
+        await consumer.PublishAsync(new MarketDataEnvelope(
+                Header(exchangeTime, MarketEventKind.Depth),
+                new DepthEvent(DepthSide.Bid, 2, 14099m, 7, DepthOperation.Upsert)));
+        await consumer.PublishAsync(new MarketDataEnvelope(
+                Header(exchangeTime, MarketEventKind.Depth),
+                new DepthEvent(DepthSide.Ask, 5, 14105m, 9, DepthOperation.Upsert)));
+
+        MarketLatestTicksResponse? latest = null;
+        for (var attempt = 0; attempt < 60 && latest is null; attempt++)
+        {
+            var response = await client.GetAsync(
+                "/api/v1/ticks/latest?instrumentIds=1783237472&depth=5");
+            if (response.IsSuccessStatusCode)
+            {
+                latest = await response.Content.ReadFromJsonAsync<MarketLatestTicksResponse>();
+            }
+            else
+            {
+                Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.Conflict));
+                await Task.Delay(50);
+            }
+        }
+
+        Assert.That(latest, Is.Not.Null);
+        Assert.That(latest!.Ticks, Has.Count.EqualTo(1));
+        var tick = latest.Ticks[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That(latest.TradingDay, Is.EqualTo("2026-07-01"));
+            Assert.That(tick.TradingDay, Is.EqualTo("2026-07-01"));
+            Assert.That(tick.BusinessDate, Is.EqualTo("2026-06-30"));
+            Assert.That(tick.Exchange, Is.EqualTo("SHFE"));
+            Assert.That(tick.Product, Is.EqualTo("AG"));
+            Assert.That(tick.Symbol, Is.EqualTo("AG2702"));
+            Assert.That(tick.Source, Is.EqualTo("live"));
+            Assert.That(tick.LastPrice, Is.EqualTo(14100m));
+            Assert.That(tick.Volume, Is.EqualTo(100));
+            Assert.That(tick.ExchangeTime.Offset, Is.EqualTo(TimeSpan.FromHours(8)));
+            Assert.That(tick.Bids, Has.Count.EqualTo(5));
+            Assert.That(tick.Asks, Has.Count.EqualTo(5));
+            Assert.That(tick.Bids[0].Price, Is.EqualTo(14100m));
+            Assert.That(tick.Bids[0].Size, Is.EqualTo(5));
+            Assert.That(tick.Bids[1].Price, Is.EqualTo(14099m));
+            Assert.That(tick.Bids[1].Size, Is.EqualTo(7));
+            Assert.That(tick.Asks[4].Price, Is.EqualTo(14105m));
+            Assert.That(tick.Asks[4].Size, Is.EqualTo(9));
+        });
+
+        var l1 = await client.GetFromJsonAsync<MarketLatestTicksResponse>(
+            "/api/v1/ticks/latest?instrumentIds=1783237472&depth=1");
+        Assert.That(l1, Is.Not.Null);
+        Assert.That(l1!.Ticks[0].Bids, Has.Count.EqualTo(1));
+        Assert.That(l1.Ticks[0].Asks, Has.Count.EqualTo(1));
+
+        var noDepth = await client.GetFromJsonAsync<MarketLatestTicksResponse>(
+            "/api/v1/ticks/latest?instrumentIds=1783237472&depth=0");
+        Assert.That(noDepth!.Ticks[0].Bids, Is.Empty);
+
+        await AssertProblemAsync(
+            await client.GetAsync("/api/v1/ticks/latest?instrumentIds=999&depth=1"),
+            HttpStatusCode.Conflict,
+            "data_not_ready");
+        await AssertProblemAsync(
+            await client.GetAsync("/api/v1/ticks/latest?instrumentIds=1783237472&depth=3"),
+            HttpStatusCode.BadRequest,
+            "invalid_query");
+        await AssertProblemAsync(
+            await client.GetAsync("/api/v1/ticks/latest"),
+            HttpStatusCode.BadRequest,
+            "invalid_query");
     }
 
     [Test]
@@ -436,16 +549,88 @@ public sealed class HistoricalMarketDataApiTests
             SchemaVersion = HistoricalTickParquetStore.CurrentSchemaVersion
         };
 
+    private static MarketEventHeader Header(
+        DateTimeOffset exchangeTime,
+        MarketEventKind kind) =>
+        new(
+            new InstrumentId(1783237472),
+            exchangeTime,
+            exchangeTime.AddMilliseconds(10),
+            1,
+            kind,
+            "live",
+            DataQuality.Complete);
+
+    private sealed class TestConsumer : IMarketDataConsumer
+    {
+        private readonly Channel<MarketDataEnvelope> _events =
+            Channel.CreateUnbounded<MarketDataEnvelope>();
+
+        public List<MarketInstrument> Instruments { get; } = [];
+
+        public ValueTask PublishAsync(MarketDataEnvelope marketEvent) =>
+            _events.Writer.WriteAsync(marketEvent);
+
+        public ValueTask<MarketDataSchemaInfo> GetSchemaAsync(
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult(new MarketDataSchemaInfo(
+                1,
+                1,
+                Enum.GetNames<MarketEventKind>(),
+                Enum.GetNames<BarResolution>(),
+                ["json"]));
+
+        public async IAsyncEnumerable<MarketDataEnvelope> StreamAsync(
+            InstrumentId? instrument,
+            MarketEventKind? kind,
+            [EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            await foreach (var marketEvent in _events.Reader.ReadAllAsync(
+                cancellationToken))
+            {
+                yield return marketEvent;
+            }
+        }
+
+        public ValueTask<IReadOnlyList<MarketBar>> GetBarsAsync(
+            InstrumentId instrument,
+            BarResolution resolution,
+            DateTimeOffset start,
+            DateTimeOffset end,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<MarketBar>>([]);
+
+        public ValueTask<IReadOnlyList<MarketInstrument>> GetInstrumentsAsync(
+            string? exchange,
+            string? product,
+            string? symbol,
+            CancellationToken cancellationToken) =>
+            ValueTask.FromResult<IReadOnlyList<MarketInstrument>>(
+                Instruments
+                    .Where(item =>
+                        (exchange is null || item.Exchange.Equals(exchange, StringComparison.OrdinalIgnoreCase)) &&
+                        (product is null || item.Product.Equals(product, StringComparison.OrdinalIgnoreCase)) &&
+                        (symbol is null || item.Symbol.Equals(symbol, StringComparison.OrdinalIgnoreCase)))
+                    .ToArray());
+    }
+
     private sealed class HistoricalApiFactory(
         string lakeRoot,
         string calendarRoot,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        IMarketDataConsumer? consumer = null)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.ConfigureServices(services =>
             {
+                if (consumer is not null)
+                {
+                    services.RemoveAll<IMarketDataConsumer>();
+                    services.AddSingleton(consumer);
+                }
+
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton(timeProvider);
                 services.PostConfigure<HistoricalApiOptions>(options =>

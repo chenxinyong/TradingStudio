@@ -44,6 +44,24 @@ public sealed class MarketPushService : BackgroundService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
+    public IReadOnlyList<MarketTickDto> GetLatest(
+        IReadOnlyCollection<int>? instrumentIds = null)
+    {
+        lock (_gate)
+        {
+            var filter = instrumentIds is { Count: > 0 }
+                ? new HashSet<int>(instrumentIds)
+                : null;
+            return _instruments.Values
+                .Where(state =>
+                    state.Latest is not null &&
+                    (filter is null || filter.Contains(state.InstrumentId)))
+                .OrderBy(state => state.InstrumentId)
+                .Select(state => state.Latest!)
+                .ToArray();
+        }
+    }
+
     public MarketPushStream Subscribe(
         MarketSubscription subscription,
         CancellationToken cancellationToken)
@@ -197,17 +215,27 @@ public sealed class MarketPushService : BackgroundService
         state.BidSize = pending.BidSize;
         state.AskPrice = pending.AskPrice;
         state.AskSize = pending.AskSize;
+        for (var index = 0; index < 5; index++)
+        {
+            state.BidPrices[index] = pending.BidPrices[index];
+            state.BidSizes[index] = pending.BidSizes[index];
+            state.AskPrices[index] = pending.AskPrices[index];
+            state.AskSizes[index] = pending.AskSizes[index];
+        }
 
         foreach (var session in _sessions.Values)
         {
             if (session.Matches(dto.InstrumentId, pending.KindsMask))
             {
-                session.Accept(dto, _options);
+                session.Accept(ProjectDepth(dto, session.Depth), _options);
             }
         }
 
         PushTicks.Add(1);
     }
+
+    private static MarketTickDto ProjectDepth(MarketTickDto tick, int depth) =>
+        depth == 5 ? tick : tick with { Bids = null, Asks = null };
 
     private void FlushAllLocked(bool force)
     {
@@ -280,10 +308,12 @@ public sealed class MarketPushService : BackgroundService
                 continue;
             }
 
-            ticks.Add(state.Latest with
-            {
-                Flags = state.Latest.Flags | MarketTickFlags.Snapshot
-            });
+            ticks.Add(ProjectDepth(
+                state.Latest with
+                {
+                    Flags = state.Latest.Flags | MarketTickFlags.Snapshot
+                },
+                session.Depth));
         }
 
         return ticks.ToArray();
@@ -326,6 +356,13 @@ public sealed class MarketPushService : BackgroundService
                 nameof(subscription));
         }
 
+        if (subscription.Depth is not (1 or 5))
+        {
+            throw new ArgumentException(
+                "推送深度仅支持 1 或 5。",
+                nameof(subscription));
+        }
+
         if (subscription.Kind is { } kind && !Enum.IsDefined(kind))
         {
             throw new ArgumentException(
@@ -359,6 +396,10 @@ public sealed class MarketPushService : BackgroundService
         public long? BidSize;
         public decimal? AskPrice;
         public long? AskSize;
+        public decimal?[] BidPrices = new decimal?[5];
+        public long?[] BidSizes = new long?[5];
+        public decimal?[] AskPrices = new decimal?[5];
+        public long?[] AskSizes = new long?[5];
     }
 
     private sealed class PendingSnapshot
@@ -378,6 +419,10 @@ public sealed class MarketPushService : BackgroundService
             BidSize = state.BidSize;
             AskPrice = state.AskPrice;
             AskSize = state.AskSize;
+            BidPrices = (decimal?[])state.BidPrices.Clone();
+            BidSizes = (long?[])state.BidSizes.Clone();
+            AskPrices = (decimal?[])state.AskPrices.Clone();
+            AskSizes = (long?[])state.AskSizes.Clone();
             CreatedTimestamp = Stopwatch.GetTimestamp();
         }
 
@@ -398,6 +443,10 @@ public sealed class MarketPushService : BackgroundService
         public long? BidSize { get; private set; }
         public decimal? AskPrice { get; private set; }
         public long? AskSize { get; private set; }
+        public decimal?[] BidPrices { get; }
+        public long?[] BidSizes { get; }
+        public decimal?[] AskPrices { get; }
+        public long?[] AskSizes { get; }
 
         public void Apply(in MarketDataEnvelope marketEvent)
         {
@@ -443,6 +492,27 @@ public sealed class MarketPushService : BackgroundService
             {
                 OpenInterest = state.OpenInterest ?? OpenInterest;
             }
+
+            if (marketEvent.Depth is { } depth)
+            {
+                var index = depth.Level - 1;
+                if (index is >= 1 and < 5)
+                {
+                    var bid = depth.Side == DepthSide.Bid;
+                    var prices = bid ? BidPrices : AskPrices;
+                    var sizes = bid ? BidSizes : AskSizes;
+                    if (depth.Operation == DepthOperation.Delete)
+                    {
+                        prices[index] = null;
+                        sizes[index] = null;
+                    }
+                    else
+                    {
+                        prices[index] = depth.Price;
+                        sizes[index] = depth.Size;
+                    }
+                }
+            }
         }
 
         public MarketTickDto ToDto(int instrumentId) =>
@@ -459,7 +529,29 @@ public sealed class MarketPushService : BackgroundService
                 BidSize,
                 AskPrice,
                 AskSize,
-                Flags);
+                Flags)
+            {
+                Bids = BuildDepth(BidPrice, BidSize, BidPrices, BidSizes),
+                Asks = BuildDepth(AskPrice, AskSize, AskPrices, AskSizes)
+            };
+
+        private static MarketPushDepthLevel[] BuildDepth(
+            decimal? firstPrice,
+            long? firstSize,
+            decimal?[] prices,
+            long?[] sizes)
+        {
+            var levels = new MarketPushDepthLevel[5];
+            levels[0] = new MarketPushDepthLevel(firstPrice ?? 0m, firstSize ?? 0);
+            for (var index = 1; index < 5; index++)
+            {
+                levels[index] = new MarketPushDepthLevel(
+                    prices[index] ?? 0m,
+                    sizes[index] ?? 0);
+            }
+
+            return levels;
+        }
     }
 }
 
@@ -474,6 +566,7 @@ internal sealed class MarketPushSession
         Instruments = instruments;
         Mode = subscription.Mode;
         Kind = subscription.Kind;
+        Depth = subscription.Depth;
         Outbound = Channel.CreateBounded<MarketPushBatch>(
             new BoundedChannelOptions(options.OutboundQueueBatches)
             {
@@ -485,6 +578,7 @@ internal sealed class MarketPushSession
 
     public Guid Id { get; } = Guid.NewGuid();
     public MarketSubscription Subscription { get; }
+    public int Depth { get; }
     public HashSet<int>? Instruments { get; }
     public MarketEventKind? Kind { get; }
     public MarketPushMode Mode { get; }

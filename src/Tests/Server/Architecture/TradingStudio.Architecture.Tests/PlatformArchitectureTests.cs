@@ -12,6 +12,7 @@ public sealed class PlatformArchitectureTests
         Assert.That(projectNames, Has.Member("TradingStudio.MarketData.Worker"));
         Assert.That(projectNames, Has.Member("TradingStudio.MarketData.Adapters.Ctp"));
         Assert.That(projectNames, Has.Member("TradingStudio.Agents.Host"));
+        Assert.That(projectNames, Has.Member("TradingStudio.Risk.Core"));
     }
 
     [Test]

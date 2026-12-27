@@ -592,7 +592,23 @@ public sealed class FtdcMdSession : IDisposable
             tick.UpperLimitPrice,
             tick.LowerLimitPrice,
             tick.UpdateTime,
-            tick.UpdateMillisec);
+            tick.UpdateMillisec,
+            tick.BidPrice2,
+            tick.BidVolume2,
+            tick.BidPrice3,
+            tick.BidVolume3,
+            tick.BidPrice4,
+            tick.BidVolume4,
+            tick.BidPrice5,
+            tick.BidVolume5,
+            tick.AskPrice2,
+            tick.AskVolume2,
+            tick.AskPrice3,
+            tick.AskVolume3,
+            tick.AskPrice4,
+            tick.AskVolume4,
+            tick.AskPrice5,
+            tick.AskVolume5);
         if (_subscriptions.TryGetValue(snapshot.InstrumentId, out var subscription))
         {
             subscription.TrySetResult(snapshot.InstrumentId);

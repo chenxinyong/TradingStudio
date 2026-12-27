@@ -73,7 +73,78 @@ public sealed class MarketPushServiceTests
             Assert.That(tick.BidPrice1, Is.EqualTo(99m));
             Assert.That(tick.AskPrice1, Is.EqualTo(101m));
             Assert.That(tick.OpenInterest, Is.EqualTo(5m));
+            Assert.That(tick.Bids, Is.Null);
+            Assert.That(tick.Asks, Is.Null);
         });
+
+        await service.StopAsync(CancellationToken.None);
+    }
+
+    [Test]
+    public async Task DepthFiveSubscriptionCarriesFiveLevels()
+    {
+        var consumer = new ChannelConsumer();
+        using var service = CreateService(consumer);
+        await service.StartAsync(CancellationToken.None);
+
+        await using var stream = service.Subscribe(
+            new MarketSubscription(
+                [42],
+                null,
+                MarketPushMode.Latest,
+                Depth: 5),
+            CancellationToken.None);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+
+        await consumer.PublishAsync(CreateEnvelope(
+            1,
+            MarketEventKind.Quote,
+            quote: new QuoteEvent(99m, 2, 101m, 3)));
+        await consumer.PublishAsync(CreateEnvelope(
+            1,
+            MarketEventKind.Depth,
+            depth: new DepthEvent(
+                DepthSide.Bid,
+                2,
+                98m,
+                4,
+                DepthOperation.Upsert)));
+        await consumer.PublishAsync(CreateEnvelope(
+            1,
+            MarketEventKind.Depth,
+            depth: new DepthEvent(
+                DepthSide.Ask,
+                5,
+                105m,
+                7,
+                DepthOperation.Upsert)));
+
+        MarketPushBatch? received = null;
+        await foreach (var batch in stream.WithCancellation(timeout.Token))
+        {
+            if (!batch.IsSnapshot)
+            {
+                received = batch;
+                break;
+            }
+        }
+
+        Assert.That(received, Is.Not.Null);
+        var tick = received!.Ticks.Single();
+        Assert.Multiple(() =>
+        {
+            Assert.That(tick.Bids, Is.Not.Null);
+            Assert.That(tick.Asks, Is.Not.Null);
+            Assert.That(tick.Bids!, Has.Count.EqualTo(5));
+            Assert.That(tick.Asks!, Has.Count.EqualTo(5));
+            Assert.That(tick.Bids![0], Is.EqualTo(new MarketPushDepthLevel(99m, 2)));
+            Assert.That(tick.Bids[1], Is.EqualTo(new MarketPushDepthLevel(98m, 4)));
+            Assert.That(tick.Bids[4], Is.EqualTo(new MarketPushDepthLevel(0m, 0)));
+            Assert.That(tick.Asks![4], Is.EqualTo(new MarketPushDepthLevel(105m, 7)));
+        });
+        var latest = service.GetLatest([42]);
+        Assert.That(latest, Has.Count.EqualTo(1));
+        Assert.That(latest[0].Bids, Has.Count.EqualTo(5));
 
         await service.StopAsync(CancellationToken.None);
     }
@@ -151,7 +222,8 @@ public sealed class MarketPushServiceTests
         MarketEventKind kind,
         TradeEvent? trade = null,
         QuoteEvent? quote = null,
-        InstrumentStateEvent? state = null)
+        InstrumentStateEvent? state = null,
+        DepthEvent? depth = null)
     {
         var header = new MarketEventHeader(
             new InstrumentId(42),
@@ -166,6 +238,7 @@ public sealed class MarketPushServiceTests
             MarketEventKind.Trade => new MarketDataEnvelope(header, trade!.Value),
             MarketEventKind.Quote => new MarketDataEnvelope(header, quote!.Value),
             MarketEventKind.InstrumentState => new MarketDataEnvelope(header, state!.Value),
+            MarketEventKind.Depth => new MarketDataEnvelope(header, depth!.Value),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };
     }

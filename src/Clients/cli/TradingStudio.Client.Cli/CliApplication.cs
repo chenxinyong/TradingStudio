@@ -38,6 +38,7 @@ public sealed class CliApplication
             ["doctor"] = [],
             ["capabilities"] = [],
             ["calendar"] = ["from", "to"],
+            ["latest"] = ["instrument-ids", "depth"],
             ["instruments"] = ["date", "source", "exchange", "product", "symbol"],
             ["coverage"] = ["from", "to", "source", "instrument-id", "exchange", "symbol"],
             ["ticks"] =
@@ -147,6 +148,7 @@ public sealed class CliApplication
                 "doctor" => await RunDoctorAsync(client, settings),
                 "capabilities" => await RunCapabilitiesAsync(client, settings),
                 "calendar" => await RunCalendarAsync(client, parsed, settings),
+                "latest" => await RunLatestTicksAsync(client, parsed, settings),
                 "instruments" => await RunInstrumentsAsync(client, parsed, settings),
                 "coverage" => await RunCoverageAsync(client, parsed, settings),
                 "ticks" => await RunTicksAsync(client, parsed, settings),
@@ -474,6 +476,71 @@ public sealed class CliApplication
 
         await NoteFileAsync(settings);
         return ExitOk;
+    }
+
+    private async Task<int> RunLatestTicksAsync(
+        MarketDataApiClient client,
+        ParsedCli parsed,
+        CliSettings settings)
+    {
+        EnsureOutputFormat(settings, "table", "json");
+        var instrumentIds = parsed.GetOption("instrument-ids");
+        if (string.IsNullOrWhiteSpace(instrumentIds))
+        {
+            throw new CliUsageException("latest 需要 --instrument-ids，例如 42,43。");
+        }
+
+        var depth = ParseIntOption(parsed, "depth") ?? 1;
+        if (depth is not (0 or 1 or 5))
+        {
+            throw new CliUsageException("--depth 仅支持 0、1、5。");
+        }
+
+        var latest = await client.GetLatestTicksAsync(
+            instrumentIds,
+            depth,
+            _cancellationToken);
+        var output = CreateOutput(settings);
+        if (settings.Format == "json")
+        {
+            await output.WriteJsonAsync(
+                latest,
+                MarketDataJsonContext.Default.MarketLatestTicks);
+        }
+        else
+        {
+            var rows = latest.Ticks
+                .Select(tick => new[]
+                {
+                    tick.InstrumentId.ToString(CultureInfo.InvariantCulture),
+                    tick.Exchange,
+                    tick.Product,
+                    tick.Symbol,
+                    tick.TradingDay,
+                    tick.BusinessDate,
+                    CliFormat.TimeIso(tick.ExchangeTime),
+                    CliFormat.Decimal(tick.LastPrice),
+                    CliFormat.Long(tick.Volume),
+                    CliFormat.Decimal(tick.Bids.Count > 0 ? tick.Bids[0].Price : null),
+                    CliFormat.Long(tick.Bids.Count > 0 ? tick.Bids[0].Size : null),
+                    CliFormat.Decimal(tick.Asks.Count > 0 ? tick.Asks[0].Price : null),
+                    CliFormat.Long(tick.Asks.Count > 0 ? tick.Asks[0].Size : null),
+                    tick.QualityFlags.ToString(CultureInfo.InvariantCulture)
+                })
+                .ToList();
+            await output.WriteTableAsync(
+                [
+                    "instrumentId", "exchange", "product", "symbol", "tradingDay",
+                    "businessDate", "exchangeTime", "lastPrice", "volume",
+                    "bid1Price", "bid1Size", "ask1Price", "ask1Size", "qualityFlags"
+                ],
+                rows);
+        }
+
+        await NoteFileAsync(settings);
+        return latest.Ticks.Count > 0 || settings.AllowEmpty
+            ? ExitOk
+            : await EmptyResultAsync();
     }
 
     private async Task<int> RunInstrumentsAsync(
@@ -1656,6 +1723,7 @@ public sealed class CliApplication
           doctor                      检查 API 连通性、数据和配置
           capabilities                查看数据源、覆盖范围和查询限制
           calendar                    查看交易日历与夜盘关闭日
+          latest                      查看进程内最新实时快照
           instruments                 查看历史合约列表
           coverage                    查看目录级或单合约每日覆盖
           ticks                       查询历史 Tick（支持五档、游标分页、导出）
@@ -1685,6 +1753,7 @@ public sealed class CliApplication
           tscli doctor
           tscli capabilities -o json
           tscli calendar --from 2026-12-01 --to 2027-01-31
+          tscli latest --instrument-ids 42,43 --depth 5
           tscli instruments --date 2026-06-30 --exchange SHFE --product AG
           tscli ticks SHFE:AG2607 --date 2026-06-30 --depth 5 --limit 20
           tscli ticks SHFE:AG2607 --date 2026-06-30 --depth 5 --all -f ag2607.csv
@@ -1748,6 +1817,12 @@ public sealed class CliApplication
                   -o table|json|jsonl|csv
                   -f <file>
                   --allow-empty
+                """,
+            "latest" =>
+                """
+                用法: tscli latest --instrument-ids <id,id,...> [--depth 0|1|5] [-o table|json]
+
+                读取运行中 Worker 进程内的最新实时快照；独立 API 无实时行情时返回 409 data_not_ready。
                 """,
             "calendar" =>
                 """

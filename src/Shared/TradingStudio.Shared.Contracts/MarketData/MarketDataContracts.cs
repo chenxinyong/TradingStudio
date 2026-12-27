@@ -139,6 +139,11 @@ public sealed record MarketBarList(
     DateTimeOffset End,
     IReadOnlyList<MarketBar> Bars);
 
+public sealed record MarketLatestTicks(
+    DateTimeOffset ServerTime,
+    string TradingDay,
+    IReadOnlyList<MarketTickSnapshot> Ticks);
+
 public sealed record MarketTradingCalendar(
     int SchemaVersion,
     string Timezone,
@@ -165,6 +170,7 @@ public sealed record MarketTradingCalendar(
 [JsonSerializable(typeof(MarketBar))]
 [JsonSerializable(typeof(MarketDepthLevel))]
 [JsonSerializable(typeof(MarketCoverageDay))]
+[JsonSerializable(typeof(MarketLatestTicks))]
 [JsonSerializable(typeof(MarketTradingCalendar))]
 public sealed partial class MarketDataJsonContext : JsonSerializerContext
 {

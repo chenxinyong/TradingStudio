@@ -17,7 +17,11 @@ public enum MarketPushMode : byte
 public sealed record MarketSubscription(
     int[]? InstrumentIds,
     MarketEventKind? Kind = null,
-    MarketPushMode Mode = MarketPushMode.Latest);
+    MarketPushMode Mode = MarketPushMode.Latest,
+    int Depth = 1);
+
+/// <summary>推送盘口档位。</summary>
+public sealed record MarketPushDepthLevel(decimal Price, long Size);
 
 /// <summary>
 /// 一次批量推送。IsSnapshot=true 时 Ticks 是订阅时的最新快照。
@@ -44,7 +48,14 @@ public sealed record MarketTickDto(
     long? BidSize1,
     decimal? AskPrice1,
     long? AskSize1,
-    int Flags);
+    int Flags)
+{
+    /// <summary>五档买盘，仅在 Depth=5 订阅时填充。</summary>
+    public IReadOnlyList<MarketPushDepthLevel>? Bids { get; init; }
+
+    /// <summary>五档卖盘，仅在 Depth=5 订阅时填充。</summary>
+    public IReadOnlyList<MarketPushDepthLevel>? Asks { get; init; }
+}
 
 public static class MarketTickFlags
 {

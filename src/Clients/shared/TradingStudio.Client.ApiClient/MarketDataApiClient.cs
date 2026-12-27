@@ -68,6 +68,20 @@ public sealed class MarketDataApiClient : IDisposable
             MarketDataJsonContext.Default.MarketCapabilities,
             cancellationToken);
 
+    public Task<MarketLatestTicks> GetLatestTicksAsync(
+        string instrumentIds,
+        int? depth = null,
+        CancellationToken cancellationToken = default)
+    {
+        var query = new QueryBuilder();
+        query.Add("instrumentIds", instrumentIds);
+        query.Add("depth", depth);
+        return GetJsonAsync(
+            "/api/v1/ticks/latest" + query.Build(),
+            MarketDataJsonContext.Default.MarketLatestTicks,
+            cancellationToken);
+    }
+
     public Task<MarketTradingCalendar> GetCalendarAsync(
         DateOnly? from = null,
         DateOnly? to = null,

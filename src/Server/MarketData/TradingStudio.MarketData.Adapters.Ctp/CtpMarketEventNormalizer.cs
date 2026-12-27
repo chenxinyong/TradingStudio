@@ -99,6 +99,7 @@ public sealed class CtpMarketEventNormalizer
         var sequence = _sequence.Next();
         AddTrade(events, snapshot, instrument.Id, exchangeTime, sequence);
         AddQuote(events, snapshot, instrument.Id, exchangeTime, sequence);
+        AddDepth(events, snapshot, instrument.Id, exchangeTime, sequence);
         AddState(events, snapshot, instrument.Id, exchangeTime, sequence);
         Normalized++;
         error = null;
@@ -155,6 +156,64 @@ public sealed class CtpMarketEventNormalizer
                     TryDecimal(snapshot.AskPrice, out var askPrice) ? askPrice : null,
                     snapshot.AskSize > 0 ? snapshot.AskSize : null)));
         }
+    }
+
+    private void AddDepth(
+        List<MarketDataEnvelope> events,
+        CtpTickSnapshot snapshot,
+        InstrumentId instrument,
+        DateTimeOffset exchangeTime,
+        long sequence)
+    {
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Bid, 2,
+            snapshot.BidPrice2, snapshot.BidVolume2);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Bid, 3,
+            snapshot.BidPrice3, snapshot.BidVolume3);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Bid, 4,
+            snapshot.BidPrice4, snapshot.BidVolume4);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Bid, 5,
+            snapshot.BidPrice5, snapshot.BidVolume5);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Ask, 2,
+            snapshot.AskPrice2, snapshot.AskVolume2);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Ask, 3,
+            snapshot.AskPrice3, snapshot.AskVolume3);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Ask, 4,
+            snapshot.AskPrice4, snapshot.AskVolume4);
+        AddDepthLevel(events, snapshot, instrument, exchangeTime, sequence, DepthSide.Ask, 5,
+            snapshot.AskPrice5, snapshot.AskVolume5);
+    }
+
+    private void AddDepthLevel(
+        List<MarketDataEnvelope> events,
+        CtpTickSnapshot snapshot,
+        InstrumentId instrument,
+        DateTimeOffset exchangeTime,
+        long sequence,
+        DepthSide side,
+        int level,
+        double rawPrice,
+        int rawSize)
+    {
+        if (rawPrice <= 0 && rawSize <= 0)
+        {
+            return;
+        }
+
+        var price = TryDecimal(rawPrice, out var parsedPrice) ? parsedPrice : 0m;
+        var size = rawSize > 0 ? rawSize : 0;
+        events.Add(new MarketDataEnvelope(
+            Header(
+                instrument,
+                exchangeTime,
+                snapshot.ReceivedTime,
+                sequence,
+                MarketEventKind.Depth),
+            new DepthEvent(
+                side,
+                level,
+                price,
+                size,
+                DepthOperation.Upsert)));
     }
 
     private void AddState(

@@ -10,7 +10,7 @@ TradingStudio 个人量化交易平台：行情采集、策略、交易执行、
 | 策略 | `src/Server/Strategy/` | 信号生成与多策略聚合 | 预留 |
 | 交易 | `src/Server/Trading/` | CTP 交易执行、订单与持仓管理 | 预留 |
 | 回测 | `src/Server/Backtest/` | 历史回放、模拟撮合与绩效统计 | 预留 |
-| 风控 | `src/Server/Risk/` | 硬性风控与可配置风控规则 | 预留 |
+| 风控 | `src/Server/Risk/` | 硬性风控与可配置风控规则 | 基础内核（RiskPipeline） |
 | 监控 | `src/Server/Monitoring/` | 平台健康、告警、指标和运行看板 | 预留 |
 | AI Agents | `src/Server/Agents/` | 市场研究、策略分析、交易/回测、风控监控、复盘 Agent（默认 DeepSeek） | Phase 1 骨架 |
 | 工具 | `src/Server/Tooling/` | 数据重建、导出、SimNow 诊断等产品工具 | 已实现 |
@@ -43,7 +43,7 @@ TradingStudio/
 │  │  ├─ Strategy/                  # 策略模块（预留）
 │  │  ├─ Trading/                   # 交易模块（预留）
 │  │  ├─ Backtest/                  # 回测模块（预留）
-│  │  ├─ Risk/                      # 风控模块（预留）
+│  │  ├─ Risk/                      # 风控模块（基础内核）
 │  │  ├─ Monitoring/                # 监控模块（预留）
 │  │  ├─ Agents/                    # AI 智能体（规划）
 │  │  └─ Tooling/MarketData/        # 重建、导出、SimNow 工具
@@ -97,7 +97,7 @@ dotnet build TradingStudio.sln --configuration Release --no-restore
 dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
 ```
 
-当前基线：.NET 11 Release 构建 0 警告 / 0 错误，235 个测试通过。
+当前基线：.NET 11 Release 构建 0 警告 / 0 错误，250 个测试通过。
 
 ## 运行 Worker
 

@@ -53,6 +53,7 @@ dotnet publish src\Clients\cli\TradingStudio.Client.Cli `
 tscli doctor
 tscli capabilities
 tscli calendar [options]
+tscli latest --instrument-ids <id,id,...> [options]
 tscli instruments [options]
 tscli coverage [options]
 tscli ticks [CONTRACT] [options]
@@ -81,7 +82,18 @@ tscli calendar -o json
 - 不传 `--from/--to` 时返回已加载日历的完整覆盖范围；只传一端时按该年 1 月 1 日或 12 月 31 日补齐；
 - 请求范围超出已加载日历覆盖范围返回退出码 2（`invalid_query`）；支持 `-o table|json`。
 
-### 4.4 `instruments`
+### 4.4 `latest`
+
+```powershell
+tscli latest --instrument-ids 1783237472,1783237473 --depth 5
+tscli latest --instrument-ids 1783237472 -o json
+```
+
+- 读取运行中 Worker 进程内的最新实时快照，不查 Parquet；
+- `--instrument-ids` 必填，逗号分隔；`--depth` 支持 `0/1/5`（默认 1）；
+- 仅在实时 Worker 中可用；独立 API 无实时行情时返回 `409 data_not_ready`（退出码 4）。
+
+### 4.5 `instruments`
 
 ```powershell
 tscli instruments --date 2026-06-30 --exchange SHFE --product AG --symbol AG2607
@@ -91,7 +103,7 @@ tscli instruments --date 2026-06-30 --exchange SHFE --product AG --symbol AG2607
 - `--source`：`auto|history|live|jinshuyuan`；
 - 支持 `-o table|json|jsonl|csv`。
 
-### 4.5 `coverage`
+### 4.6 `coverage`
 
 ```powershell
 tscli coverage --from 2026-06-01 --to 2026-06-30 --source auto
@@ -100,7 +112,7 @@ tscli coverage --exchange SHFE --symbol AG2607 --from 2026-06-01 --to 2026-06-30
 
 不提供合约时为目录级每日覆盖；提供 `--instrument-id` 或 `--exchange/--symbol` 时为单合约每日 tick 数、时间范围和 QualityFlags。
 
-### 4.6 `ticks`
+### 4.7 `ticks`
 
 合约三选一：位置参数 `SHFE:AG2607`、`--instrument-id`、`--exchange/--symbol`。  
 日期二选一：`--date/--trading-day` 或 `--from/--to`（ISO 8601 半开区间）。
@@ -130,7 +142,7 @@ tscli ticks SHFE:AG2607 --date 2026-06-30 --columns exchangeTime,lastPrice,volum
 - `--all` 支持 `-o csv`、`-o jsonl`、`-o json` 或 `-f` 导出文件，不支持直接打到 table 终端；
 - 无数据默认退出码 4，`--allow-empty` 返回 0。
 
-### 4.7 `bars`
+### 4.8 `bars`
 
 ```powershell
 tscli bars SHFE:AG2607 --date 2026-06-30 -r 5m
@@ -139,7 +151,7 @@ tscli bars SHFE:AG2607 --date 2026-06-30 --resolution Minute -o json
 
 支持 `Minute`、`ThreeMinutes`、`FiveMinutes`、`FifteenMinutes`、`ThirtyMinutes`、`Hour`，也接受 `1m/3m/5m/15m/30m/1h`，默认 `Minute`。K 线由后端从 Tick 按需聚合。
 
-### 4.8 `smoke`
+### 4.9 `smoke`
 
 ```powershell
 tscli smoke
@@ -149,7 +161,7 @@ tscli smoke --date 2026-06-30 --source auto
 
 自动选择最近可用历史交易日和首个合约，执行只读检查：`health`、`openapi`、`capabilities`、`coverage`、`instruments`、`ticks`、`ticks-cursor`、`bars`，以及 `invalid_query`、`page_size_exceeded`、`instrument_not_found` 三个错误码场景。全部通过返回 0，否则返回 5。
 
-### 4.9 `api` 调试入口
+### 4.10 `api` 调试入口
 
 ```powershell
 tscli api endpoints

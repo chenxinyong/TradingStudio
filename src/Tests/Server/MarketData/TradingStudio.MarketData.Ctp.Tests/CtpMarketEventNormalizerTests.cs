@@ -36,6 +36,65 @@ public sealed class CtpMarketEventNormalizerTests
     }
 
     [Test]
+    public void EmitsDepthEventsForFiveLevels()
+    {
+        var normalizer = CreateNormalizer();
+        var events = new List<MarketDataEnvelope>();
+        var snapshot = CreateSnapshot() with
+        {
+            BidPrice2 = 3078,
+            BidVolume2 = 5,
+            BidPrice5 = 3075,
+            BidVolume5 = 9,
+            AskPrice2 = 3082,
+            AskVolume2 = 4,
+            AskPrice5 = 3085,
+            AskVolume5 = 8
+        };
+
+        Assert.That(
+            normalizer.TryNormalize(snapshot, events, out var error),
+            Is.True,
+            error);
+        var depths = events
+            .Where(marketEvent => marketEvent.Header.Kind == MarketEventKind.Depth)
+            .Select(marketEvent => marketEvent.Depth!.Value)
+            .ToArray();
+        Assert.That(depths, Has.Length.EqualTo(4));
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                depths.Any(depth =>
+                    depth.Side == DepthSide.Bid &&
+                    depth.Level == 2 &&
+                    depth.Price == 3078m &&
+                    depth.Size == 5),
+                Is.True);
+            Assert.That(
+                depths.Any(depth =>
+                    depth.Side == DepthSide.Bid &&
+                    depth.Level == 5 &&
+                    depth.Price == 3075m &&
+                    depth.Size == 9),
+                Is.True);
+            Assert.That(
+                depths.Any(depth =>
+                    depth.Side == DepthSide.Ask &&
+                    depth.Level == 2 &&
+                    depth.Price == 3082m &&
+                    depth.Size == 4),
+                Is.True);
+            Assert.That(
+                depths.Any(depth =>
+                    depth.Side == DepthSide.Ask &&
+                    depth.Level == 5 &&
+                    depth.Price == 3085m &&
+                    depth.Size == 8),
+                Is.True);
+        });
+    }
+
+    [Test]
     public void RejectsOutOfOrderTicks()
     {
         var normalizer = CreateNormalizer();

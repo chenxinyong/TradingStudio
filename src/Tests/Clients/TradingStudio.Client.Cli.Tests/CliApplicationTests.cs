@@ -104,6 +104,39 @@ public sealed class CliApplicationTests
     }
 
     [Test]
+    public async Task LatestTicksRequiresInstrumentIdsAndRendersTable()
+    {
+        _handler.Responder = _ => JsonResponse(
+            new MarketLatestTicks(
+                new DateTimeOffset(2026, 6, 30, 14, 30, 0, TimeSpan.FromHours(8)),
+                "2026-06-30",
+                CreateTickPage(1, hasMore: false).Ticks));
+        var (code, stdout, stderr) = await RunAsync(
+            ["latest", "--instrument-ids", "1783237472", "--depth", "5"]);
+
+        Assert.That(code, Is.EqualTo(0), stderr);
+        Assert.That(stdout, Does.Contain("1783237472"));
+        Assert.That(stdout, Does.Contain("AG2607"));
+        Assert.That(stdout, Does.Contain("14110"));
+        Assert.That(
+            _handler.Requests[0].AbsolutePath,
+            Is.EqualTo("/api/v1/ticks/latest"));
+        Assert.That(ParseQuery(_handler.Requests[0])["depth"], Is.EqualTo("5"));
+        Assert.That(
+            ParseQuery(_handler.Requests[0])["instrumentIds"],
+            Is.EqualTo("1783237472"));
+
+        var (missingCode, _, missingErr) = await RunAsync(["latest"]);
+        Assert.That(missingCode, Is.EqualTo(2));
+        Assert.That(missingErr, Does.Contain("--instrument-ids"));
+
+        var (badDepthCode, _, badDepthErr) = await RunAsync(
+            ["latest", "--instrument-ids", "1783237472", "--depth", "3"]);
+        Assert.That(badDepthCode, Is.EqualTo(2));
+        Assert.That(badDepthErr, Does.Contain("--depth"));
+    }
+
+    [Test]
     public async Task InstrumentsJsonReturnsArray()
     {
         _handler.Responder = _ => JsonResponse(new[] { CreateInstrument() });

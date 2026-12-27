@@ -50,8 +50,12 @@
   `from/to`、`depth=0/1/5`、`limit <= 5000`、不透明游标分页与 `order=asc/desc`；
   `depth=5` 单次最多跨 1 个交易日。
 - `/api/v1/bars` 目前按需从 Tick 聚合 `Minute`、`ThreeMinutes`、`FiveMinutes`、
-  `FifteenMinutes`、`ThirtyMinutes`、`Hour`，未物化历史 K 线表；`/api/v1/ticks/latest`
-  与 SignalR `depth=5` 尚未实现，实时最新快照继续使用现有 SignalR L1 推送。
+  `FifteenMinutes`、`ThirtyMinutes`、`Hour`，未物化历史 K 线表。
+- `/api/v1/ticks/latest` 读取 `MarketPushService` 进程内最新快照缓存，支持
+  `instrumentIds`（最多 `MaxInstrumentsPerLatest`）与 `depth=0/1/5`；独立 API 未连接
+  实时行情时返回 `409 data_not_ready`。CTP 适配器现已采集买卖盘口第 2～5 档并作为
+  `Depth` 事件进入统一事件流；SignalR `MarketSubscription.Depth` 支持 `1`（默认 L1）
+  与 `5`（附加 `bids`/`asks` 五档数组）。
 - 当 `source=auto` 或 `live` 查询当前交易日且尚无归档分区时，`/api/v1/ticks` 与
   `/api/v1/bars` 返回 `409 data_not_ready`，提示改用实时快照/SignalR。
 - 旧端点说明：`/api/bars` 仍读取会话 DuckDB，`/api/archive/bars` 仍读取旧
@@ -381,6 +385,10 @@ GET /api/v1/ticks/latest?instrumentIds=42,43&depth=5
 
 `latest` 读进程内最新快照缓存，不查 Parquet；适合 Web 首屏、WPF 状态栏和 CLI
 一次性查询。持续更新请用 SignalR。
+
+实现说明：`instrumentIds` 必填，逗号分隔，最多 `MarketDataApi:MaxInstrumentsPerLatest`（默认 200）个；
+`depth=0` 不返回盘口，`depth=1` 返回一档，`depth=5` 返回五档（缺失档位补 `0`）。缓存为空时返回
+`409 data_not_ready`。`tradingDay` 优先按合约交易时段与交易日历解析，无法解析时回退为业务日期。
 
 ### 5.7 `GET /api/v1/bars`
 

@@ -21,6 +21,9 @@ GET {{baseUrl}}/api/v1/instruments?tradingDay=2026-06-30&exchange=SHFE&product=A
 ### Historical ticks (cursor paging)
 GET {{baseUrl}}/api/v1/ticks?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30&depth=5&limit=2
 
+### Latest in-memory ticks (requires live Worker)
+GET {{baseUrl}}/api/v1/ticks/latest?instrumentIds=1783237472&depth=5
+
 ### Historical coverage by date range
 GET {{baseUrl}}/api/v1/coverage?from=2026-06-29&to=2026-06-30&source=auto
 

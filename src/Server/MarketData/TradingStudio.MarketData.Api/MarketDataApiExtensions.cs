@@ -109,14 +109,18 @@ public static class MarketDataApiExtensions
                     options.MaxBarCount > 0 &&
                     !string.IsNullOrWhiteSpace(options.CalendarPath) &&
                     options.MaxCalendarRangeDays > 0 &&
+                    options.MaxInstrumentsPerLatest > 0 &&
+                    options.MaxInstrumentsPerStream > 0 &&
                     options.QueryTimeoutSeconds > 0,
                 "MarketDataApi limits, CalendarPath, and timeout must be valid.")
             .ValidateOnStart();
         services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<MarketCalendarProvider>();
         services.AddSingleton<DuckDbHistoricalLakeQueryStore>();
         services.AddSingleton<
             IHistoricalMarketDataQueryService,
             HistoricalMarketDataQueryService>();
+        services.AddSingleton<ILatestMarketDataService, LatestMarketDataService>();
         return services;
     }
 

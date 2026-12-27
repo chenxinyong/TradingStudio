@@ -139,6 +139,27 @@ public static class MarketDataV1Endpoints
             .RequireAuthorization(ApiKeyPolicies.Read);
 
         app.MapGet(
+                "/api/v1/ticks/latest",
+                async Task<Ok<MarketLatestTicksResponse>> (
+                    string? instrumentIds,
+                    int? depth,
+                    ILatestMarketDataService service,
+                    CancellationToken cancellationToken) =>
+                    TypedResults.Ok(
+                        await service.GetLatestAsync(
+                            instrumentIds,
+                            depth ?? 1,
+                            cancellationToken)))
+            .WithName("GetLatestMarketTicks")
+            .WithSummary("Get latest in-memory tick snapshots for instruments")
+            .WithDescription(
+                "Reads the process-internal live snapshot cache; returns 409 data_not_ready when no live ticks are available.")
+            .Produces<MarketLatestTicksResponse>(StatusCodes.Status200OK)
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(ApiKeyPolicies.Read);
+
+        app.MapGet(
                 "/api/v1/bars",
                 async Task<Ok<MarketBarV1ListResponse>> (
                     long? instrumentId,

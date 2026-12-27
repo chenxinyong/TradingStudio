@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\TradingStudio.MarketData.Consumer\TradingStudio.MarketData.Consumer.csproj" />
+    <ProjectReference Include="..\TradingStudio.MarketData.Core\TradingStudio.MarketData.Core.csproj" />
     <ProjectReference Include="..\TradingStudio.MarketData.Archive.Parquet\TradingStudio.MarketData.Archive.Parquet.csproj" />
     <ProjectReference Include="..\TradingStudio.MarketData.Observability\TradingStudio.MarketData.Observability.csproj" />
     <ProjectReference Include="..\TradingStudio.MarketData.Persistence.DuckDB\TradingStudio.MarketData.Persistence.DuckDB.csproj" />

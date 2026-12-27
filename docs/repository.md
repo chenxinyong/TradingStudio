@@ -31,21 +31,22 @@ TradingStudio 是个人量化交易平台，目标是把行情采集、策略、
 | 行情 MarketData | `src/Server/MarketData/` | 已实现 |
 | 产品工具 Tooling | `src/Server/Tooling/MarketData/` | 已实现 |
 | AI Agents | `src/Server/Agents/` | Phase 1 骨架，未加入解决方案 |
-| 策略 / 交易 / 回测 / 风控 / 监控 | `src/Server/<Module>/` | 预留 |
+| 风控 Risk | `src/Server/Risk/` | 基础内核（RiskPipeline、审批校验、预占账本） |
+| 策略 / 交易 / 回测 / 监控 | `src/Server/<Module>/` | 预留 |
 | CLI 客户端（`tscli`） | `src/Clients/cli/` | 已实现（NativeAOT） |
 | Web / WPF 客户端 | `src/Clients/web/`、`src/Clients/desktop/` | 预留 |
-| 测试 | `src/Tests/` | 全量测试 235 个通过 |
+| 测试 | `src/Tests/` | 全量测试 250 个通过 |
 | 性能门禁 | `src/Benchmarks/MarketData/` | 已接入 CI |
 | 运维脚本 | `src/Ops/MarketData/` | 发布、验证、安全检查 |
 | 可观测性配置 | `src/Ops/observability/` | Prometheus / Grafana / OTel |
 
-解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 27 个项目：20 个源代码/示例/基准项目
-和 7 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
+解决方案 [TradingStudio.sln](../TradingStudio.sln) 当前包含 30 个项目：22 个源代码/示例/基准项目
+和 8 个测试项目。Agents 骨架项目暂不在解决方案中，不参与构建。
 
 当前质量基线：
 
 - Release 构建：0 警告 / 0 错误。
-- 全量测试：235 通过 / 0 失败。
+- 全量测试：250 通过 / 0 失败。
 - 性能门禁：退出码 0。
 
 ## 3. 快速开始
@@ -237,7 +238,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 ## 9. 质量门禁
 
 - Release 构建 0 警告 / 0 错误。
-- 全量测试通过（当前 235 个）。
+- 全量测试通过（当前 250 个）。
 - 性能门禁退出码 0。
 - 架构测试检查中性项目依赖边界、CTP 类型隔离和 Worker 高层 API 约束；平台架构测试检查跨模块引用、Shared/客户端依赖方向和供应商包隔离。
 - CI 在 `windows-latest` 上执行 restore、build、test 和 benchmark，见
@@ -256,7 +257,7 @@ AI 是平台的一等能力。设计见 [AI Agent 架构](architecture/ai-agents
 
 ## 11. 已知限制
 
-- 交易、回测、风控、策略和监控模块尚未实现。
+- 交易、回测、策略和监控模块尚未实现；风控仅实现事前 `RiskPipeline` 基础内核（规则检查、审批绑定校验、进程内预占账本），尚未接入交易执行与实时/实盘宿主。
 - Web、WPF 客户端尚未实现；CLI（`tscli`）已实现历史查询、日历查询与只读冒烟测试，尚不支持实时推送。
 - Agents 仅为 Phase 1 骨架，尚未接入解决方案和运行时。
 - `symbols.json` 仍是静态参考，不是 Worker 的运行时品种目录。

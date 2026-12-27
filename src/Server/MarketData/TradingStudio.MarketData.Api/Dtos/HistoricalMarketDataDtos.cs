@@ -130,6 +130,11 @@ public sealed record TradingCalendarResponse(
     IReadOnlyList<string> Sources,
     string? ReviewedAt);
 
+public sealed record MarketLatestTicksResponse(
+    DateTimeOffset ServerTime,
+    string TradingDay,
+    IReadOnlyList<MarketTickSnapshotResponse> Ticks);
+
 public sealed record MarketBarV1ListResponse(
     long InstrumentId,
     string RequestedSource,

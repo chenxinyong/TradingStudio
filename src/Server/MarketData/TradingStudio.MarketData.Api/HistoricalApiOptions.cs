@@ -20,6 +20,10 @@ public sealed class HistoricalApiOptions
 
     public int MaxDepthFiveRangeDays { get; set; } = 1;
 
+    public int MaxInstrumentsPerLatest { get; set; } = 200;
+
+    public int MaxInstrumentsPerStream { get; set; } = 200;
+
     public int MaxTickRangeDays { get; set; } = 31;
 
     public int MaxBarsRangeDays { get; set; } = 31;

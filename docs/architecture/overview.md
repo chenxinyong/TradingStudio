@@ -42,8 +42,8 @@ docs/<Module>/                                    设计、API、运维和审核
 
 业务模块：`MarketData`（行情）、`Strategy`（策略）、`Trading`（交易）、`Backtest`（回测）、
 `Risk`（风控）、`Monitoring`（监控）、`Agents`（AI 智能体）、`Tooling`（工具）。当前已落地
-`MarketData` 和 `Tooling/MarketData`；`Agents` 已建立 Phase 1 骨架，但尚未加入
-`TradingStudio.sln` 或参与构建；其余模块按同一模式加入，未实现前不创建空项目。
+`MarketData`、`Tooling/MarketData` 与 `Risk.Abstractions`/`Risk.Core` 事前风控基础内核；
+`Agents` 已建立 Phase 1 骨架，但尚未加入 `TradingStudio.sln` 或参与构建；其余模块按同一模式加入，未实现前不创建空项目。
 Agent 的职责、工具权限和审批边界见 [AI Agent 架构](ai-agents.md)。
 
 ## 分层与依赖方向
@@ -61,7 +61,7 @@ MarketData 的分层是后续模块的参考：
 | `Consumer` | `Abstractions`、`Core` |
 | `Adapters.Ctp` | `Abstractions`、`Core`、`FtdcNet.CTP` |
 | `Observability` | 无业务项目依赖 |
-| `Api` | `Consumer`、`Archive.Parquet`、`Observability`、`Persistence.DuckDB` |
+| `Api` | `Consumer`、`Core`、`Archive.Parquet`、`Observability`、`Persistence.DuckDB` |
 | `Worker` | `Abstractions`、`Core`、`Aggregation`、`Storage`、`Persistence.DuckDB`、`Archive.Parquet`、`Adapters.Ctp`、`Observability`、`Api` |
 
 约束：
@@ -127,7 +127,7 @@ SignalR。Worker 进程内托管 API，避免两个进程同时打开同一个 D
 ## 质量门禁
 
 - `dotnet build TradingStudio.sln -c Release`：0 警告、0 错误。
-- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 235 个）。
+- `dotnet test TradingStudio.sln -c Release`：全量测试通过（当前 250 个）。
 - `src/Benchmarks/MarketData`：性能门禁退出码 0。
 - CI 在 `windows-latest` 上执行上述步骤，见
   [`.github/workflows/market-data.yml`](../../.github/workflows/market-data.yml)。
