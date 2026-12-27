@@ -176,4 +176,4 @@ Agent 通过受控工具调用模块公共 API，不直接访问 DuckDB、Parque
 - [平台架构与模块约定](overview.md)
 - [量化交易系统 AI 工程实践](../quant-ai-engineering-best-practices.md)
 - [统一行情 API 与 Web/WPF/CLI 接入](../MarketData/api/unified-market-data-api.md)
-- [量化交易引擎设计](trading-engine.md)
+- [交易引擎详细设计（V1.0 附录 G）](TradingStudio_Quant_Execution_Engine_V1.0_Design.md)

@@ -2,7 +2,7 @@
 
 > 适用对象：量化平台架构师、.NET 开发、测试与运维人员。
 > 本文是技术选型与实施建议，不是已上线功能清单。现有约束见
-> [平台架构与模块约定](architecture/overview.md)、[量化交易引擎设计 V1.0](architecture/trading-engine.md)
+> [平台架构与模块约定](architecture/overview.md)、[量化交易引擎详细设计（V1.0 附录 G）](architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
 > 与 [AI Agent 架构与安全边界](architecture/ai-agents.md)；只读研究型 Agent 的详细设计见
 > [企业级智能体开发实践](enterprise-agent-best-practices.md)。配套工程规范见 [测试规范](testing.md)。
 
@@ -530,8 +530,8 @@ dotnet test TradingStudio.sln --configuration Release --no-build --no-restore
 
 - [TradingStudio 仓库说明](repository.md)
 - [平台架构与模块约定](architecture/overview.md)
-- [量化交易引擎设计 V1.0](architecture/trading-engine.md)
-- [TradingStudio 总体架构评估（2026-12-15）](architecture/assessment-2026-12-15.md)
+- [量化交易引擎详细设计（V1.0 附录 G）](architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
+- [TradingStudio Quant Execution Engine — V1.0 设计基线（含附录 F.6 关键风险分析）](architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 - [企业级智能体开发实践：C# 15、.NET 11、微软 AI 技术栈与 Claude Code](enterprise-agent-best-practices.md)
 - [测试规范](testing.md)

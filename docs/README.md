@@ -18,10 +18,8 @@
 
 - [平台架构与模块约定](architecture/overview.md)
 - [TradingStudio 交互设计提案：AI Coding 时代的量化工作台](architecture/ai-native-interaction.md)
-- [量化交易引擎设计 V1.0（提案）](architecture/trading-engine.md)
 - [量化交易系统 AI 工程实践：C# 15、.NET 11 与微软 AI 技术栈](quant-ai-engineering-best-practices.md)
-- [TradingStudio 总体架构评估（2026-12-15）](architecture/assessment-2026-12-15.md)
-- [代码级差距审计（2026-12-27）](architecture/gap-audit-2026-12-27.md)
+- [TradingStudio Quant Execution Engine 设计基线 V1.0](architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
 - [AI Agent 架构与安全边界](architecture/ai-agents.md)
 
 ## Agents

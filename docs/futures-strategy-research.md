@@ -226,7 +226,7 @@ Carry = ln(近月价格 / 远月价格) × 365 / 两合约到期日相差的自�
 
 ## 8. 在 TradingStudio 中落地
 
-优先复用现有行情采集与存储。研究、回测、组合及以下自动化流程是建设建议，不要求先拆出新项目。实现时遵守[平台架构与模块约定](architecture/overview.md)、[交易引擎提案](architecture/trading-engine.md)和[量化交易系统 AI 工程实践](quant-ai-engineering-best-practices.md)。
+优先复用现有行情采集与存储。研究、回测、组合及以下自动化流程是建设建议，不要求先拆出新项目。实现时遵守[平台架构与模块约定](architecture/overview.md)、[交易引擎详细设计（V1.0 附录 G）](architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)和[量化交易系统 AI 工程实践](quant-ai-engineering-best-practices.md)。
 
 ### 8.1 最小研究流程
 
