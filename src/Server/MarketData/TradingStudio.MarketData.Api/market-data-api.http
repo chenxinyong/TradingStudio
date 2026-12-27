@@ -12,6 +12,21 @@ GET {{baseUrl}}/api/bars?instrumentId=42&resolution=Invalid&start=2026-12-03T00:
 ### Archived five-minute bars
 GET {{baseUrl}}/api/archive/bars?instrumentId=42&tradingDay=2026-12-03&resolution=FiveMinutes
 
+### Unified historical query v1
+GET {{baseUrl}}/api/v1/capabilities
+
+### Historical instruments for a trading day
+GET {{baseUrl}}/api/v1/instruments?tradingDay=2026-06-30&exchange=SHFE&product=AG
+
+### Historical ticks (cursor paging)
+GET {{baseUrl}}/api/v1/ticks?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30&depth=5&limit=2
+
+### Historical coverage by date range
+GET {{baseUrl}}/api/v1/coverage?from=2026-06-29&to=2026-06-30&source=auto
+
+### Historical minute bars derived from ticks
+GET {{baseUrl}}/api/v1/bars?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30&resolution=Minute
+
 ### Realtime quotes
 # SignalR WebSocket: /hub/marketdata
 # Method: Stream(MarketSubscription)

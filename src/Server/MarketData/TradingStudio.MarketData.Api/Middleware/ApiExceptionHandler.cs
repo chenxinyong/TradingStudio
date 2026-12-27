@@ -10,6 +10,23 @@ public sealed class ApiExceptionHandler(
         Exception exception,
         CancellationToken cancellationToken)
     {
+        if (exception is MarketDataApiException apiException)
+        {
+            logger.LogWarning(exception, "拒绝无效的行情请求：{Code}", apiException.Code);
+            httpContext.Response.StatusCode = apiException.StatusCode;
+            httpContext.Response.ContentType = "application/problem+json";
+            await Results.Problem(
+                title: apiException.Title,
+                detail: apiException.Message,
+                statusCode: apiException.StatusCode,
+                instance: httpContext.Request.Path,
+                extensions: new Dictionary<string, object?>
+                {
+                    ["code"] = apiException.Code
+                }).ExecuteAsync(httpContext);
+            return true;
+        }
+
         if (exception is not ArgumentException
             and not InvalidOperationException
             and not KeyNotFoundException)

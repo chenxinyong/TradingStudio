@@ -3,6 +3,7 @@ using TradingStudio.MarketData.Api.Hubs;
 using TradingStudio.MarketData.Api.Push;
 using TradingStudio.MarketData.Api.Security;
 using TradingStudio.MarketData.Consumer;
+using TradingStudio.MarketData.Persistence.DuckDB;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http.Connections;
@@ -93,6 +94,26 @@ public static class MarketDataApiExtensions
             provider.GetRequiredService<MarketPushService>());
         services.AddScoped<IMarketDataQueryService, MarketDataQueryService>();
         services.AddScoped<IMarketDataArchiveService, MarketDataArchiveService>();
+        services.AddOptions<HistoricalApiOptions>()
+            .Bind(configuration.GetSection(HistoricalApiOptions.SectionName))
+            .Validate(
+                options => !string.IsNullOrWhiteSpace(options.LakeRoot),
+                "MarketDataApi:LakeRoot is required.")
+            .Validate(
+                options =>
+                    options.DefaultTickPageSize > 0 &&
+                    options.MaxTickPageSize >= options.DefaultTickPageSize &&
+                    options.MaxDepthFiveRangeDays > 0 &&
+                    options.MaxTickRangeDays > 0 &&
+                    options.MaxBarsRangeDays > 0 &&
+                    options.MaxBarCount > 0 &&
+                    options.QueryTimeoutSeconds > 0,
+                "MarketDataApi limits and timeout must be positive.")
+            .ValidateOnStart();
+        services.AddSingleton<DuckDbHistoricalLakeQueryStore>();
+        services.AddSingleton<
+            IHistoricalMarketDataQueryService,
+            HistoricalMarketDataQueryService>();
         return services;
     }
 
@@ -105,6 +126,7 @@ public static class MarketDataApiExtensions
         app.UseAuthorization();
         app.MapOpenApi();
         app.MapMarketDataEndpoints();
+        app.MapMarketDataV1Endpoints();
         var transportSetting = app.Configuration["MarketPush:Transports"];
         var transports = Enum.TryParse<HttpTransportType>(
             transportSetting,

@@ -26,14 +26,32 @@
 | 能力 | 当前 | 本文目标 |
 |---|---|---|
 | 实时推送 | SignalR `/hub/marketdata`，L1 合并快照 | 同一 Hub，可选 `depth=5` |
-| 合约/元数据 | `/api/instruments`、`/api/schema` | `/api/v1/instruments`、`/capabilities` |
-| K 线 | `/api/bars`、`/api/archive/bars` | `/api/v1/bars`，统一 `source` 路由 |
-| 历史 Tick | 无 HTTP 查询 | `/api/v1/ticks`，五档 + 游标分页 |
+| 合约/元数据 | `/api/instruments`、`/api/schema`；`/api/v1/instruments` 按交易日读取数据湖 | `/api/v1/instruments`、`/capabilities` |
+| K 线 | `/api/bars`、`/api/archive/bars`；`/api/v1/bars` 从数据湖 Tick 按需聚合 | `/api/v1/bars`，统一 `source` 路由 |
+| 历史 Tick | `/api/v1/ticks`，统一数据湖 Parquet，五档 + 游标分页 | `/api/v1/ticks`，五档 + 游标分页 |
 | 最新快照 | 仅 SignalR | `/api/v1/ticks/latest` |
-| 覆盖范围 | 无 | `/api/v1/coverage` |
+| 覆盖范围 | `/api/v1/coverage`，目录级 + 单合约 | `/api/v1/coverage` |
 
 > 当前仓库已实现左列；本文的 `/api/v1/*` 是统一后的目标契约，落地时保留旧端点
 > 作为兼容别名，避免已有脚本失效。
+
+### 当前实现说明（2026-12-26）
+
+- 已实现 `/api/v1/capabilities`、`/api/v1/instruments`、`/api/v1/coverage`、
+  `/api/v1/ticks`、`/api/v1/bars`，都通过 `MarketDataApi:LakeRoot`（默认
+  `C:\MarketData\lake`）只读查询统一数据湖；`coverage.json` 与 Parquet 分区变更后自动重新加载。
+- `source=auto` / `history` 按 `MarketDataApi:SourcePriority`（默认
+  `jinshuyuan`、`live`）按交易日选择数据源；`source=live` 读取已归档的
+  `source=live` 分区，当日尚未归档的盘中数据仍通过 SignalR / 现有会话接口获取。
+- `/api/v1/ticks` 支持 `instrumentId` 或 `exchange + symbol`、`tradingDay` 或
+  `from/to`、`depth=0/1/5`、`limit <= 5000`、不透明游标分页与 `order=asc/desc`；
+  `depth=5` 单次最多跨 1 个交易日。
+- `/api/v1/bars` 目前按需从 Tick 聚合 `Minute`、`ThreeMinutes`、`FiveMinutes`、
+  `FifteenMinutes`、`ThirtyMinutes`、`Hour`，未物化历史 K 线表；`/api/v1/ticks/latest`
+  尚未实现，实时最新快照继续使用 SignalR。
+- 错误统一返回 RFC 7807 `ProblemDetails`，并带稳定 `code`
+  （`invalid_query`、`invalid_cursor`、`instrument_not_found`、`range_too_large`、
+  `page_size_exceeded` 等）。
 
 ## 2. 统一原则
 

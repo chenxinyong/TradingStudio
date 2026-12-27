@@ -16,5 +16,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\Server\MarketData\TradingStudio.MarketData.Api\TradingStudio.MarketData.Api.csproj" />
     <ProjectReference Include="..\..\..\..\Server\MarketData\TradingStudio.MarketData.Core\TradingStudio.MarketData.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\Server\MarketData\TradingStudio.MarketData.Archive.Parquet\TradingStudio.MarketData.Archive.Parquet.csproj" />
   </ItemGroup>
 </Project>

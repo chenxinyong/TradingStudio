@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>tscli</AssemblyName>
+    <RootNamespace>TradingStudio.Client.Cli</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\Shared\TradingStudio.Shared.Contracts\TradingStudio.Shared.Contracts.csproj" />
+    <ProjectReference Include="..\..\shared\TradingStudio.Client.ApiClient\TradingStudio.Client.ApiClient.csproj" />
+  </ItemGroup>
+</Project>

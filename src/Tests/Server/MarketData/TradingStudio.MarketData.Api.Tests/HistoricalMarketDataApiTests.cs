@@ -1,0 +1,384 @@
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using NUnit.Framework;
+using TradingStudio.MarketData.Archive.Parquet;
+
+namespace TradingStudio.MarketData.Api.Tests;
+
+public sealed class HistoricalMarketDataApiTests
+{
+    private string _lakeRoot = null!;
+    private HistoricalApiFactory _factory = null!;
+    private HttpClient _client = null!;
+
+    [SetUp]
+    public async Task SetUp()
+    {
+        _lakeRoot = Path.Combine(
+            Path.GetTempPath(),
+            "TradingStudio.MarketData.Api.Tests",
+            Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_lakeRoot);
+        await WriteSampleLakeAsync(_lakeRoot);
+        _factory = new HistoricalApiFactory(_lakeRoot);
+        _client = _factory.CreateClient();
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _client.Dispose();
+        _factory.Dispose();
+        if (Directory.Exists(_lakeRoot))
+        {
+            Directory.Delete(_lakeRoot, recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task CapabilitiesListsSourcesAndLimits()
+    {
+        var capabilities = await _client.GetFromJsonAsync<CapabilitiesResponse>(
+            "/api/v1/capabilities");
+
+        Assert.That(capabilities, Is.Not.Null);
+        Assert.That(capabilities!.SchemaVersion, Is.EqualTo(1));
+        Assert.That(
+            capabilities.Sources.Select(source => source.Name),
+            Is.EquivalentTo(new[] { "jinshuyuan", "live" }));
+        Assert.That(
+            capabilities.Sources.Single(source => source.Name == "jinshuyuan").From,
+            Is.EqualTo("2026-06-30"));
+        Assert.That(
+            capabilities.Sources.Single(source => source.Name == "jinshuyuan").To,
+            Is.EqualTo("2026-07-01"));
+        Assert.That(capabilities.Resolutions, Does.Contain("Minute"));
+        Assert.That(capabilities.Limits.MaxTickPageSize, Is.EqualTo(5000));
+    }
+
+    [Test]
+    public async Task InstrumentsAndTicksCursorPaginationWork()
+    {
+        var instruments = await _client.GetFromJsonAsync<MarketInstrumentV1Response[]>(
+            "/api/v1/instruments?tradingDay=2026-06-30&source=jinshuyuan" +
+            "&exchange=SHFE&product=AG&symbol=AG2702");
+
+        Assert.That(instruments, Has.Length.EqualTo(1));
+        Assert.That(instruments![0].InstrumentId, Is.EqualTo(1783237472));
+        Assert.That(instruments[0].Symbol, Is.EqualTo("AG2702"));
+
+        var firstPage = await _client.GetFromJsonAsync<MarketTickPageResponse>(
+            "/api/v1/ticks?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30" +
+            "&depth=5&limit=2");
+
+        Assert.That(firstPage, Is.Not.Null);
+        Assert.That(firstPage!.RequestedSource, Is.EqualTo("auto"));
+        Assert.That(firstPage.ResolvedSource, Is.EqualTo("jinshuyuan"));
+        Assert.That(firstPage.HasMore, Is.True);
+        Assert.That(firstPage.NextCursor, Is.Not.Null);
+        Assert.That(firstPage.Ticks, Has.Count.EqualTo(2));
+        var firstTick = firstPage.Ticks[0];
+        Assert.That(firstTick.Source, Is.EqualTo("jinshuyuan"));
+        Assert.That(firstTick.Sequence, Is.EqualTo(1));
+        Assert.That(firstTick.LastPrice, Is.EqualTo(14100m));
+        Assert.That(firstTick.ExchangeTime.Offset, Is.EqualTo(TimeSpan.FromHours(8)));
+        Assert.That(firstTick.ExchangeTime.ToString("yyyy-MM-dd HH:mm:ss"), Is.EqualTo("2026-06-29 21:00:00"));
+        Assert.That(firstTick.Bids, Has.Count.EqualTo(5));
+        Assert.That(firstTick.Bids[0].Price, Is.EqualTo(14095m));
+        Assert.That(firstTick.Bids[0].Size, Is.EqualTo(7));
+        Assert.That(firstTick.Asks[0].Price, Is.EqualTo(14101m));
+        Assert.That(firstTick.Bids[4].Price, Is.EqualTo(0m));
+
+        var secondPage = await _client.GetFromJsonAsync<MarketTickPageResponse>(
+            "/api/v1/ticks?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30" +
+            "&depth=5&limit=10&cursor=" + Uri.EscapeDataString(firstPage.NextCursor!));
+
+        Assert.That(secondPage, Is.Not.Null);
+        Assert.That(secondPage!.HasMore, Is.False);
+        Assert.That(secondPage.NextCursor, Is.Null);
+        Assert.That(secondPage.Ticks, Has.Count.EqualTo(1));
+        Assert.That(secondPage.Ticks[0].Sequence, Is.EqualTo(3));
+        Assert.That(secondPage.Ticks[0].LastPrice, Is.EqualTo(14120m));
+    }
+
+    [Test]
+    public async Task BarsAreDerivedFromTicksWithChinaOffset()
+    {
+        var response = await _client.GetFromJsonAsync<MarketBarV1ListResponse>(
+            "/api/v1/bars?exchange=SHFE&symbol=AG2702&tradingDay=2026-06-30" +
+            "&resolution=Minute&source=auto");
+
+        Assert.That(response, Is.Not.Null);
+        Assert.That(response!.Resolution, Is.EqualTo("Minute"));
+        Assert.That(response.ResolvedSource, Is.EqualTo("jinshuyuan"));
+        Assert.That(response.Bars, Has.Count.EqualTo(2));
+        var first = response.Bars[0];
+        Assert.That(first.Open, Is.EqualTo(14100m));
+        Assert.That(first.High, Is.EqualTo(14110m));
+        Assert.That(first.Low, Is.EqualTo(14100m));
+        Assert.That(first.Close, Is.EqualTo(14110m));
+        Assert.That(first.Volume, Is.EqualTo(2m));
+        Assert.That(first.TradeCount, Is.EqualTo(2));
+        Assert.That(first.Start.Offset, Is.EqualTo(TimeSpan.FromHours(8)));
+        Assert.That(first.Start.ToString("HH:mm:ss"), Is.EqualTo("21:00:00"));
+        var second = response.Bars[1];
+        Assert.That(second.Open, Is.EqualTo(14120m));
+        Assert.That(second.Close, Is.EqualTo(14120m));
+        Assert.That(second.Volume, Is.EqualTo(3m));
+    }
+
+    [Test]
+    public async Task CoverageSupportsCatalogAndInstrumentQueries()
+    {
+        var catalog = await _client.GetFromJsonAsync<CoverageResponse>(
+            "/api/v1/coverage?from=2026-06-30&to=2026-07-01&source=jinshuyuan");
+
+        Assert.That(catalog, Is.Not.Null);
+        Assert.That(catalog!.Days, Has.Count.EqualTo(2));
+        Assert.That(catalog.Days[0].TradingDay, Is.EqualTo("2026-06-30"));
+        Assert.That(catalog.Days[0].TickCount, Is.EqualTo(3));
+        Assert.That(catalog.Days[0].Exchanges, Is.EqualTo(new[] { "SHFE" }));
+        Assert.That(catalog.Days[0].QualityFlags, Is.Null);
+
+        var instrument = await _client.GetFromJsonAsync<CoverageResponse>(
+            "/api/v1/coverage?exchange=SHFE&symbol=AG2702&from=2026-06-29&to=2026-07-02");
+
+        Assert.That(instrument, Is.Not.Null);
+        Assert.That(instrument!.InstrumentId, Is.EqualTo(1783237472));
+        Assert.That(instrument.Days, Has.Count.EqualTo(2));
+        Assert.That(instrument.Days[0].TickCount, Is.EqualTo(3));
+        Assert.That(instrument.Days[0].QualityFlags, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task AutoSourceRoutesArchivedLiveDayToLive()
+    {
+        var page = await _client.GetFromJsonAsync<MarketTickPageResponse>(
+            "/api/v1/ticks?exchange=SHFE&symbol=RB2701&tradingDay=2026-12-28" +
+            "&depth=1&limit=10");
+
+        Assert.That(page, Is.Not.Null);
+        Assert.That(page!.ResolvedSource, Is.EqualTo("live"));
+        Assert.That(page.Ticks, Has.Count.EqualTo(1));
+        Assert.That(page.Ticks[0].Source, Is.EqualTo("live"));
+        Assert.That(page.Ticks[0].Bids, Has.Count.EqualTo(1));
+    }
+
+    [Test]
+    public async Task InvalidQueriesReturnStableProblemCodes()
+    {
+        var invalidDepth = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&depth=7");
+        await AssertProblemAsync(invalidDepth, HttpStatusCode.BadRequest, "invalid_query");
+
+        var oversized = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&limit=5001");
+        await AssertProblemAsync(
+            oversized,
+            HttpStatusCode.RequestEntityTooLarge,
+            "page_size_exceeded");
+
+        var missingInstrument = await _client.GetAsync(
+            "/api/v1/ticks?exchange=SHFE&symbol=UNKNOWN&tradingDay=2026-06-30");
+        await AssertProblemAsync(
+            missingInstrument,
+            HttpStatusCode.NotFound,
+            "instrument_not_found");
+
+        var invalidCursor = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472&tradingDay=2026-06-30&cursor=bad");
+        await AssertProblemAsync(invalidCursor, HttpStatusCode.BadRequest, "invalid_cursor");
+
+        var rangeTooLarge = await _client.GetAsync(
+            "/api/v1/ticks?instrumentId=1783237472" +
+            "&from=2026-06-29T00:00:00%2B08:00&to=2026-07-02T00:00:00%2B08:00&depth=5");
+        await AssertProblemAsync(rangeTooLarge, HttpStatusCode.BadRequest, "range_too_large");
+    }
+
+    private static async Task AssertProblemAsync(
+        HttpResponseMessage response,
+        HttpStatusCode expectedStatus,
+        string expectedCode)
+    {
+        Assert.That(response.StatusCode, Is.EqualTo(expectedStatus));
+        var body = await response.Content.ReadAsStringAsync();
+        Assert.That(body, Does.Contain($"\"code\":\"{expectedCode}\""));
+        Assert.That(
+            response.Content.Headers.ContentType!.MediaType,
+            Is.EqualTo("application/problem+json"));
+    }
+
+    private static async Task WriteSampleLakeAsync(string lakeRoot)
+    {
+        var store = new HistoricalTickParquetStore(lakeRoot);
+        var agRows = new List<HistoricalTickRow>
+        {
+            Tick(
+                1783237472,
+                "SHFE",
+                "AG",
+                "AG2702",
+                "ag2702",
+                "jinshuyuan",
+                "2026-06-30",
+                "2026-06-29",
+                new DateTime(2026, 6, 29, 13, 0, 0, DateTimeKind.Utc),
+                1,
+                14100m,
+                10,
+                1000m),
+            Tick(
+                1783237472,
+                "SHFE",
+                "AG",
+                "AG2702",
+                "ag2702",
+                "jinshuyuan",
+                "2026-06-30",
+                "2026-06-29",
+                new DateTime(2026, 6, 29, 13, 0, 30, DateTimeKind.Utc),
+                2,
+                14110m,
+                12,
+                1200m),
+            Tick(
+                1783237472,
+                "SHFE",
+                "AG",
+                "AG2702",
+                "ag2702",
+                "jinshuyuan",
+                "2026-06-30",
+                "2026-06-29",
+                new DateTime(2026, 6, 29, 13, 1, 0, DateTimeKind.Utc),
+                3,
+                14120m,
+                15,
+                1500m)
+        };
+        var agEntry = await store.WriteAsync(
+            "jinshuyuan",
+            "SHFE",
+            new DateOnly(2026, 6, 30),
+            agRows);
+        await CoverageCatalogStore.UpsertAsync(lakeRoot, [agEntry]);
+
+        var nextDayRows = new List<HistoricalTickRow>
+        {
+            Tick(
+                1783237472,
+                "SHFE",
+                "AG",
+                "AG2702",
+                "ag2702",
+                "jinshuyuan",
+                "2026-07-01",
+                "2026-06-30",
+                new DateTime(2026, 6, 30, 13, 0, 0, DateTimeKind.Utc),
+                1,
+                14130m,
+                16,
+                1600m)
+        };
+        var nextDayEntry = await store.WriteAsync(
+            "jinshuyuan",
+            "SHFE",
+            new DateOnly(2026, 7, 1),
+            nextDayRows);
+        await CoverageCatalogStore.UpsertAsync(lakeRoot, [nextDayEntry]);
+
+        var liveRows = new List<HistoricalTickRow>
+        {
+            Tick(
+                610283847,
+                "SHFE",
+                "RB",
+                "RB2701",
+                "RB2701",
+                "live",
+                "2026-12-28",
+                "2026-12-25",
+                new DateTime(2026, 12, 25, 13, 0, 0, DateTimeKind.Utc),
+                1,
+                3960m,
+                100,
+                100000m)
+        };
+        var liveEntry = await store.WriteAsync(
+            "live",
+            "SHFE",
+            new DateOnly(2026, 12, 28),
+            liveRows);
+        await CoverageCatalogStore.UpsertAsync(lakeRoot, [liveEntry]);
+    }
+
+    private static HistoricalTickRow Tick(
+        long instrumentId,
+        string exchange,
+        string product,
+        string symbol,
+        string sourceSymbol,
+        string source,
+        string tradingDay,
+        string businessDate,
+        DateTime exchangeTimeUtc,
+        long sequence,
+        decimal lastPrice,
+        long volume,
+        decimal turnover) =>
+        new()
+        {
+            InstrumentId = instrumentId,
+            Exchange = exchange,
+            Product = product,
+            Symbol = symbol,
+            SourceSymbol = sourceSymbol,
+            Source = source,
+            TradingDay = tradingDay,
+            BusinessDate = businessDate,
+            Sequence = sequence,
+            ExchangeTimeUtc = exchangeTimeUtc,
+            ReceiveTimeUtc = exchangeTimeUtc,
+            LastPrice = lastPrice,
+            Open = lastPrice,
+            High = lastPrice,
+            Low = lastPrice,
+            PrevClose = lastPrice,
+            PrevSettlement = lastPrice,
+            Settlement = 0m,
+            UpperLimit = lastPrice * 2m,
+            LowerLimit = lastPrice / 2m,
+            AveragePrice = lastPrice,
+            Turnover = turnover,
+            Volume = volume,
+            OpenInterest = 100m,
+            BidPrice1 = lastPrice - 5m,
+            BidSize1 = 7,
+            BidPrice2 = lastPrice - 6m,
+            BidSize2 = 0,
+            AskPrice1 = lastPrice + 1m,
+            AskSize1 = 3,
+            QualityFlags = 0,
+            SchemaVersion = HistoricalTickParquetStore.CurrentSchemaVersion
+        };
+
+    private sealed class HistoricalApiFactory(string lakeRoot)
+        : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.ConfigureServices(services =>
+            {
+                services.PostConfigure<HistoricalApiOptions>(options =>
+                {
+                    options.LakeRoot = lakeRoot;
+                    options.SourcePriority = ["jinshuyuan", "live"];
+                });
+            });
+        }
+    }
+}

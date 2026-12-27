@@ -21,7 +21,7 @@ TradingStudio 个人量化交易平台：行情采集、策略、交易执行、
 | --- | --- | --- | --- |
 | Web | `src/Clients/web/` | Vue 3 + Vite + TypeScript + Naive UI + Lightweight Charts | 预留 |
 | Desktop | `src/Clients/desktop/` | .NET 11 + WPF | 预留 |
-| CLI | `src/Clients/cli/` | .NET 11 Console | 预留 |
+| CLI | `src/Clients/cli/` | .NET 11 Console（NativeAOT，tscli） | 已实现 |
 
 客户端统一通过 `Agents.Host` 接入 AI 能力，不直接持有 DeepSeek API Key，也不直接调用模型 API。
 
