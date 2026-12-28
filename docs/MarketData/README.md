@@ -4,7 +4,7 @@ TradingStudio 的独立行情数据模块。LEAN 和 CTP 特定类型不进入�
 
 > 以下命令默认在仓库根目录执行。
 
-> MarketData 专项整改背景、Phase 0 审计与 Phase 1 设计见 [专项整改任务书与执行计划 V1.1](../tasks/MarketData_专项整改任务书与执行计划_V1.1.md)、[Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md) 与 [V1.0 设计基线附录 I：MarketData 数据生命周期与 Phase 1 可靠性设计](../architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)。
+> MarketData 专项整改背景、Phase 0 审计与 Phase 1 设计见 [V1.0 设计基线附录 J：MarketData 专项整改任务书与执行计划](../architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)、[Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md) 与 [V1.0 设计基线附录 I：MarketData 数据生命周期与 Phase 1 可靠性设计](../architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)。
 
 ## 采集稳定性约定
 

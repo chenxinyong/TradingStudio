@@ -2,7 +2,7 @@
 
 - 日期：2026-12-28
 - 分支：`feature/marketdata-reliability-v1`
-- 依据：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（E.5 Stage 2）、V1.0 设计基线附录 I §I.5
+- 依据：`docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J**（E.5 Stage 2）、V1.0 设计基线附录 I §I.5
 - 状态：Stage 2 已完成（最小修改；未改 Raw/Bar 表结构、历史数据与生产配置）
 
 ## 1. 完成内容

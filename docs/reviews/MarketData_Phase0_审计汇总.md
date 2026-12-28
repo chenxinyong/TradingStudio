@@ -2,7 +2,7 @@
 
 - 审计日期：2026-12-28
 - 代码基线：`feature/marketdata-reliability-v1`（基于 `main @ 7b50906`；工作区另有尚未提交的 `src/Ops/MarketData/validate/run-marketdata-session.ps1` MD 登录超时统计修复）
-- 任务书与执行计划：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（由原 V1.0 任务书与执行计划合并）
+- 任务书与执行计划：`docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J**（由原 V1.0 任务书与执行计划合并）
 - 执行范围：**仅 Phase 0 审计与基线建立**；未修改业务代码、未修改数据库、未删除/写入历史数据、未进入 Phase 1
 
 ## 1. Phase 0 交付物
@@ -110,7 +110,7 @@
 
 ## 7. 本次审计产生的工作区变更
 
-- 新增 `docs/tasks/MarketData_专项整改任务书_V1.0.md` 与 `MarketData_专项整改执行计划_V1.0.md`（后合并为 `MarketData_专项整改任务书与执行计划_V1.1.md`）
+- 新增 `docs/tasks/MarketData_专项整改任务书_V1.0.md` 与 `MarketData_专项整改执行计划_V1.0.md`（后合并为 V1.1，现并入 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` 附录 J）
 - 新增 `docs/reviews/` 下 5 份 Phase 0 报告 + 本汇总
 - 既有未提交：`src/Ops/MarketData/validate/run-marketdata-session.ps1`（MD 登录超时统计修复）
 - 未修改任何业务代码/配置/数据库/历史数据；临时并发实验位于 `%TEMP%\md-gate-exp`，不属于仓库产物
@@ -118,7 +118,7 @@
 
 ## 8. 任务书二次核验（2026-12-28）
 
-按 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（原任务书 V1.0）逐项复核 Phase 0：
+按 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J**（原任务书 V1.0）逐项复核 Phase 0：
 
 | 任务书要求 | 核验结果 | 证据/差距 |
 | --- | --- | --- |
@@ -143,7 +143,7 @@ Phase: Phase 0 — 现状复核与基线建立
 完成时间: 2026-12-28
 代码基线: feature/marketdata-reliability-v1（基于 main @ 7b50906）+ 工作区未提交运维脚本修复
 修改文件: docs/README.md；src/Ops/MarketData/validate/run-marketdata-session.ps1（Phase 0 前遗留，待单独提交）
-新增文件: docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md；docs/reviews/MarketData_Phase0_*.md（5 份审计 + 汇总）
+新增文件: docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md 附录 J；docs/reviews/MarketData_Phase0_*.md（5 份审计 + 汇总）
 删除文件: 无
 主要问题: R-01 Replay/Read 长期持 DuckDB gate 阻塞写入；R-02 checkpoint 非连续持久化；R-03 CTP/Raw/Bar 队列溢出静默丢弃或触发退出；R-04 多档 Depth 同 sequence/kind 与 Raw PK 冲突（当前 SimNow Depth=0 潜在）；R-05 归档文件/Catalog 非原子；R-06 归档/质量报告阻塞健康主循环且归档游标可能跳过无数据交易日；R-07 实时拒绝迟到行情导致修订不可达；其余 P1/P2 见风险登记表
 实施方案: 本轮只审计、未实施业务修复；Phase 1 计划见 §5 及任务书 MD-01~MD-03，先设计后获批实施
@@ -158,7 +158,7 @@ Phase: Phase 0 — 现状复核与基线建立
 
 ## 10. 下一步执行建议（等待批准）
 
-> 配套执行计划已合并至 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md` 第二部分（含 Stage 0–8、A-01～A-08 补齐项、量化验收阈值、审批门与线上采集变更约束）；第三部分为下一步明确计划。 Phase 1 详细设计见 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 I**（V1.0 定稿，2026-12-28 确定；编码前需 G1 实施批准）。
+> 配套执行计划已合并至 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J** 第二部分（含 Stage 0–8、A-01～A-08 补齐项、量化验收阈值、审批门与线上采集变更约束）；第三部分为下一步明确计划。 Phase 1 详细设计见 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 I**（V1.0 定稿，2026-12-28 确定；编码前需 G1 实施批准）。
 
 1. **先提交/归档 Phase 0 成果**：在 `feature/marketdata-reliability-v1` 提交审计报告与任务书；既有 `run-marketdata-session.ps1` 修复单独提交，避免混合提交。不推送 `main`。
 2. **人工评审**：确认 §6 的 5 个问题（归档主路径、迟到/盘前行情规则、`LiveDerivedRebuild` 策略、分阶段提交方式、Phase 1 优先级），并批准 Phase 1 范围。

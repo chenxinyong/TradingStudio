@@ -2,7 +2,7 @@
 
 - 日期：2026-12-28
 - 分支：`feature/marketdata-reliability-v1`
-- 依据：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（P5 / E.5 Stage 5）、V1.0 设计基线附录 I
+- 依据：`docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J**（P5 / E.5 Stage 5）、V1.0 设计基线附录 I
 - 状态：Stage 1–5 代码与文档完成；**Phase 1 代码收口完成，真实交易日观察窗口待部署后执行（G3 条件项）**
 
 ## 1. Stage 5 完成内容

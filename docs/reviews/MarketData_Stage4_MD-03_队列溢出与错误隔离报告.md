@@ -2,7 +2,7 @@
 
 - 日期：2026-12-28
 - 分支：`feature/marketdata-reliability-v1`
-- 依据：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（E.5 Stage 4）、V1.0 设计基线附录 I §I.6
+- 依据：`docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 J**（E.5 Stage 4）、V1.0 设计基线附录 I §I.6
 - 状态：Stage 4 已完成（采用受控丢弃回退策略；未改存储格式与历史数据）
 
 ## 1. 完成内容
