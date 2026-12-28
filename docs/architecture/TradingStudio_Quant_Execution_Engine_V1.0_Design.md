@@ -75,7 +75,7 @@ TradingStudio 已经建立了行情与历史数据基础设施，主要方向包
 - 历史数据中的合成接收时间不能用于真实网络延迟分析；
 - 回测数据可用时间、修订版本和交易日历必须纳入防未来函数治理。
 
-截至 2026-12-27 的代码核对实现基线（`main @ 57d7334`，2026-12-28 复核时代码与 `main @ 7b50906` 一致，后者仅合并文档）、已实现能力、数据事实、已知缺口与对齐约定见**附录 F**；交易引擎的详细规则、调度顺序、指标与验收场景见**附录 G**；代码级差距审计与修复跟踪见**附录 H**。2026-12-28 的 MarketData 专项整改 Phase 0 审计（任务书 `docs/tasks/MarketData_专项整改任务书_V1.0.md`，报告 `docs/reviews/MarketData_Phase0_*.md`）进一步确认了可靠性 P0 问题，详见 F.1/F.4.1。
+截至 2026-12-27 的代码核对实现基线（`main @ 57d7334`，2026-12-28 复核时代码与 `main @ 7b50906` 一致，后者仅合并文档）、已实现能力、数据事实、已知缺口与对齐约定见**附录 F**；交易引擎的详细规则、调度顺序、指标与验收场景见**附录 G**；代码级差距审计与修复跟踪见**附录 H**。2026-12-28 的 MarketData 专项整改 Phase 0 审计（任务书与执行计划 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`，报告 `docs/reviews/MarketData_Phase0_*.md`）进一步确认了可靠性 P0 问题，详见 F.1/F.4.1。
 
 **当前阶段优先级（2026-12-28 人工确认）**：现阶段最高优先级是**保证 MarketData 实时采集的稳定性与数据质量**。执行顺序为：先完成 MarketData 专项整改任务书 Phase 0 评审并对齐文档，再按 Phase 1 的 MD-01（DuckDB 读写隔离与锁范围）、MD-02（持久化确认与 checkpoint）、MD-03（队列溢出和背压）以及质量门禁/可观测性修复推进；Strategy、Trading、Backtest、云端部署、Web/WPF 与 AI 能力等后续阶段暂缓，需另行人工批准后启动。
 
@@ -5006,7 +5006,7 @@ C:\MarketData\lake\
 > 每一阶段完成必须满足：0 警告 0 错误、全量测试通过、相关文档更新、无未处理 P0 回归。
 > 附录 F.4 的 Phase 0–4 是**当前代码实施顺序**；与 V1.0 的阶段编号对应关系如下（不改变 V1.0 的总体阶段定义）：
 >
-> **与 MarketData 专项整改任务书的关系及当前优先级（2026-12-28 人工确认）**：`docs/tasks/MarketData_专项整改任务书_V1.0.md` 是 MarketData 可靠性专项子计划，**现阶段最高优先级是保证 MarketData 采集稳定性与数据质量**。其 Phase 0（只审计）已完成，报告见 `docs/reviews/MarketData_Phase0_*.md`；其 Phase 1（MD-01 DuckDB 读写隔离、MD-02 持久化确认与 Checkpoint、MD-03 队列溢出与背压）是对本附录 F.4.1 中“混合负载资源基线/发布持久化可见性边界/队列与归档可靠性”的细化与优先执行项。F.4.2 研究数据基础及 Phase 2–4 后续阶段等待采集稳定性与数据质量验收后再启动。任务书 §14 停止条件适用于 MD-01（改变数据库访问架构）和 D-01（改变核心数据模型/Raw 存储主键），实施前必须先提交设计并获人工批准。配套执行计划（Stage 0–8、A-01～A-08 补齐项、量化验收阈值与线上采集变更约束）见 `docs/tasks/MarketData_专项整改执行计划_V1.0.md`。
+> **与 MarketData 专项整改任务书的关系及当前优先级（2026-12-28 人工确认）**：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md` 是 MarketData 可靠性专项子计划，**现阶段最高优先级是保证 MarketData 采集稳定性与数据质量**。其 Phase 0（只审计）已完成，报告见 `docs/reviews/MarketData_Phase0_*.md`；其 Phase 1（MD-01 DuckDB 读写隔离、MD-02 持久化确认与 Checkpoint、MD-03 队列溢出与背压）是对本附录 F.4.1 中“混合负载资源基线/发布持久化可见性边界/队列与归档可靠性”的细化与优先执行项。F.4.2 研究数据基础及 Phase 2–4 后续阶段等待采集稳定性与数据质量验收后再启动。任务书 §14 停止条件适用于 MD-01（改变数据库访问架构）和 D-01（改变核心数据模型/Raw 存储主键），实施前必须先提交设计并获人工批准。配套执行计划（Stage 0–8、A-01～A-08 补齐项、量化验收阈值与线上采集变更约束）见 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md` 第二部分。 Phase 1 详细设计（MD-01 分页短锁/健康循环与归档解耦、MD-02 快照组与连续 checkpoint、MD-03 队列背压与错误隔离）见 **附录 I**（V1.0 定稿，2026-12-28 确定；编码前按任务书完成 G1 实施批准）。
 
 | 本附录阶段 | 对应 V1.0 路线 |
 |---|---|
@@ -5554,11 +5554,828 @@ sequenceDiagram
 
 ---
 
+## 附录 I：MarketData 数据生命周期与 Phase 1 可靠性设计（V1.0）
+
+> 本附录合并原《MarketData 数据生命周期与 Phase 1 可靠性设计（V1.0）》（2026-12-28 定稿），覆盖 Phase 1 的 MD-01（DuckDB 读写隔离与并发治理）、MD-02（数据生命周期与持久化确认）、MD-03（队列溢出与背压治理）及执行计划补齐项 A-01～A-08。与正文或附录 F 的对齐约定冲突时，以正文与附录 F 为准；设计已确定，但编码与发布按任务书及执行计划的 G1/G2/G3 审批门执行。
+
+| 项目 | 内容 |
+|---|---|
+| 文档版本 | V1.0 定稿（2026-12-28 设计确定；覆盖 MD-01/MD-02/MD-03 实现方案） |
+| 日期 | 2026-12-28 |
+| 代码基线 | `feature/marketdata-reliability-v1`（基于 `main @ 7b50906`，代码同 `57d7334`） |
+| 依据 | `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`；`docs/reviews/MarketData_Phase0_*.md`；V1.0 设计基线附录 F/G/H |
+| 覆盖范围 | Phase 1：MD-01（DuckDB 读写隔离与并发治理）、MD-02（数据生命周期与持久化确认）、MD-03（队列溢出与背压治理）；以及执行计划补齐项 A-01～A-08 |
+| 状态 | **设计已确定（V1.0）**；代码实施前按任务书 §10.2/§14 完成 G1 实施批准（MD-01 数据库访问架构、MD-02 新增表/持久化语义；D-01 Raw 主键变更另行审批）。本设计不直接修改业务代码 |
+
+> 本文是设计文档，不是实施记录。所有新增字段、表结构、配置项和接口在实现前须按任务书 §10.2/§14 经过人工确认；现有历史数据、生产数据库和 `main` 分支不做破坏性修改。
+
+---
+
+### I.1 背景与问题摘要
+
+Phase 0 审计（2026-12-28）确认以下 Phase 1 重点问题，详细证据见 `docs/reviews/MarketData_Phase0_*.md`：
+
+| 问题 | 证据 | 影响 |
+| --- | --- | --- |
+| Replay/Read 异步枚举长期持有 DuckDB 全局 `_gate` | `DuckDbRawMarketDataStore.cs:24,203-232,452-486,624-658`；临时实验复现写入被阻塞 | 归档/派生重建/旧 `/api/bars` 读可阻塞实时 Raw/Bar 写入 |
+| 归档在 Worker 健康主循环内联执行 | `MarketDataWorker.cs:718,733`；健康循环同线程 | 归档期间不更新健康文件、不检查停止标记、监控失明；归档异常终止采集 |
+| Checkpoint 取批次最大 sequence，非连续持久化 | `DuckDbRawMarketDataStore.cs:187-192,768-786`；`CtpMarketEventNormalizer.cs:99-103` | 同快照事件跨批/多分片交错时可能漏事件且重启误判完整 |
+| CTP `_ticks` 队列满静默丢弃 | `FtdcMdSession.cs:619-626`；`GetMetrics` 未被 Worker 使用 | 数据丢失无计数、无健康降级、无日志 |
+| Raw/Bar 队列满后丢事件并抛异常 | `RawMarketDataWriter.cs:55,60-77`、`MinuteBarWriter.cs:58-82`、`WorkerEventRouter.cs:33-37,76-80` | 丢事件→整分片重连或 Worker 退出，无背压、无缺口记录 |
+| 多档 Depth 事件同 `(Sequence, Kind)` | `CtpMarketEventNormalizer.cs:99-103,160-215`；Raw PK `DuckDbRawMarketDataStore.cs:70` | 当前 SimNow 2–5 档为 0 未触发；启用多档源时 Raw 写入/重建冲突（P0 潜在） |
+| `LiveDerivedRebuild=true` 默认值 | `WorkerOptions.cs:91`、`MinuteBarWriter.cs:183-218` | 全市场每次分钟线 flush 都全量重建当日派生线，放大锁竞争 |
+| 可观测性缺口 | `MarketDataMetrics.cs`、日志与基线报告 | 缺批次提交延迟/失败、CTP 丢弃、Hub 丢弃、聚合/归档/恢复指标；证据空值与零值不可区分 |
+| 质量门禁过宽 | Phase 0 审计与执行计划 A-02 | 数据丢失类 WARN 可能降级为 `PASS_WITH_WARNINGS`；MD 登录超时统计曾漏计 |
+| 旧 `/api/bars` 读 Worker DuckDB | `InProcessMarketDataConsumer.cs:58-80`、`MarketDataQueryService.cs` | 与采集写共享 `_gate`，无并发/超时保护 |
+
+当前最高优先级：**保证 MarketData 实时采集稳定性与数据质量**（2026-12-28 人工确认）。
+
+---
+
+### I.2 设计目标、原则与非目标
+
+#### I.2.1 目标
+
+1. **生命周期明确**：每个事件/快照在 Received、Normalized、Accepted、Persisted、Archived、Verified 各阶段的状态可定义、可观测、可验证。
+2. **持久化确认可靠**：Accepted ≠ Persisted；checkpoint 只代表连续已持久化的数据范围；数据库提交失败或进程崩溃可识别未完成数据。
+3. **实时写入不受长读阻塞**：归档、恢复、派生重建、历史查询不再长期持有 DuckDB 全局锁；健康循环与停止响应不被阻塞。
+4. **队列行为明确**：所有关键 Channel 有容量、满队列策略、丢弃计数、健康状态和完整性标记；CTP 回调线程不被阻塞。
+5. **质量门禁可信**：数据丢失与健康/重连警告分级；所有阈值、指标与报告可核对。
+6. **可验证、可回滚**：每项改动有自动化测试、故障注入、临时库压测与回滚方案；不破坏现有历史数据和在线采集。
+
+#### I.2.2 设计原则
+
+- **先观测后治理**：Phase 1 前置先补最小埋点与失败复现测试，再改业务语义。
+- **最小必要修改**：优先局部修复、兼容性增强和新增指标；不重写 MarketData，不引入新持久化框架。
+- **单一事实源**：Raw DuckDB 仍为实时事实源；数据湖 Parquet 为统一研究归档（主路径待确认，见执行计划 §6）；不新增第三套存储。
+- **同步路径不被 IO 阻塞**：CTP 回调轻量；异步写入由有界队列和明确背压连接。
+- **失败显式**：任何丢弃、溢出、提交失败、未完成恢复都必须有计数、日志或缺口记录，不得静默。
+- **兼容优先**：Schema/表结构变更必须版本化、向后兼容、先迁移/回滚方案审批；未经批准不修改 Raw 主键或历史 Parquet 契约。
+
+#### I.2.3 非目标（Phase 1 不做）
+
+- 不实现 Strategy/Trading/Backtest/Monitoring 模块，不改 Risk/Web/WPF；
+- 不实现完整 Strategy/Backtest/AI 路线；
+- 不重构 CTP 原生适配器接口或更换 FtdcNet；
+- 不迁移历史数据湖、不修改 2020–2026 历史 Tick Parquet；
+- 不引入 PostgreSQL/Kafka/Redis 等新基础设施；
+- 不承诺解决 Phase 2 的归档状态机（MD-04）、重连完整性（MD-05）、K 线修订（MD-06）全部细节，但为其预留契约。
+
+---
+
+### I.3 总体架构与数据生命周期
+
+#### I.3.1 实际数据流时间顺序与生命周期状态
+
+按当前代码的真实执行顺序（一个 CTP 快照从回调到归档）：
+
+```text
+T0  Received           CTP 原生回调 OnRtnDepthMarketData → FtdcMdSession.HandleReturn
+                       构造 CtpTickSnapshot，ReceiveTime = DateTimeOffset.UtcNow
+T1  AdapterQueued      TryWrite → FtdcMdSession._ticks（有界 Channel）
+                       失败 → CtpDropped（当前静默丢；Phase 1 要求计数/健康降级/记录缺口）
+T2  Dequeued           分片读循环 FtdcMdSession.ReadAsync 取出快照
+T3  Normalized         CtpMarketEventNormalizer.TryNormalize
+                       校验合约/时段/交易日/单调性；为快照分配全局 Sequence
+                       失败 → Rejected（OutOfSession 静默跳过；其余计数/可能触发重连）
+                       成功 → 生成事件组：Trade +（Quote）+（Depth 多档）+ InstrumentState
+T4  Dispatched         WorkerEventRouter.Route 逐事件（注意：是逐事件，不是整快照原子）：
+                       ├─ RawTryWrite：成功 = Accepted（进入 Raw 有界队列，仅内存）
+                       │    失败 → RawQueueDropped / IOException（当前触发重连/退出）
+                       ├─ MarketEventHub.Publish：内存可见（Published，展示路径）
+                       │    丢弃 → HubDropped（允许合并/丢弃，不代表持久化）
+                       └─ 聚合 → BarTryWrite：BarAccepted（进入 Bar 有界队列）
+                            失败 → BarQueueDropped
+T5  Persisted          RawWriter 后台批量事务提交 WriteRawBatchAsync
+                       （事件 + checkpoint 在同一事务；Commit 成功才算 Persisted）
+                       失败 → PersistenceFailed（当前 RawWriter 停止、Worker 退出）
+T6  BarPersisted       BarWriter 独立后台事务 UPSERT market_bars_1m
+                       （与 T5 没有事务顺序保证，可能早于或晚于 Raw Persisted）
+T7  Drained            会话停止：controllers 停止 → router.Flush（活跃 bar 入队）
+                       → BarWriter.Dispose 排空 → RawWriter.Dispose 排空 → store CHECKPOINT
+                       进程崩溃/强杀：内存中 AdapterQueued/Accepted/未提交 batch 丢弃
+T8  Archived           归档（Worker 00:30 内部 ParquetArchive 或 Ops 会话后 lake-cli archive-live）
+                       Parquet 文件写入 → Catalog 登记（跨快照/分区级，不是逐事件同步发生）
+T9  Verified           归档校验（文件存在、字节数、SHA256、行数/结构；当前仅在归档末尾执行）
+```
+
+**失败与分支终态**（生命周期必须包含，而不是只描述成功路径）：
+
+```text
+CtpDropped / Rejected / RawQueueDropped / BarQueueDropped / PersistenceFailed / ArchiveFailed
+        → 记录原因、数量、影响范围（shard/instrument/sequence/partition）
+        → 进入健康 degradedReasons、指标/日志；可识别为数据缺口（DataGap）
+        → LostOnCrash：未 Persisted 的 Accepted/内存 batch 在进程异常退出后丢失；
+          恢复只能基于已 Persisted Raw（最近 2 天）重建 K 线，不能凭空补齐
+```
+
+**粒度区分（生命周期不是单一维度的状态机）**：
+
+| 粒度 | 生命周期归属 | 说明 |
+| --- | --- | --- |
+| 快照 snapshot | Received → AdapterQueued → Normalized/Rejected → 事件组被逐个 Dispatched | 一个快照生成 1 个 Trade + 可选 Quote + 0..8 个 Depth + 1 个 State；事件共用 Sequence |
+| 事件 event | Accepted → Persisted（Raw） | 当前 Raw 队列/事务按事件处理，同一快照的事件可能跨批；MD-02 要求引入快照/子键完整性后以快照为原子确认单元 |
+| 批次 batch | WriteRawBatchAsync 事务 | 事务原子；决定 checkpoint 与 Persisted 边界（现状取批内 max sequence，需按 MD-02 修正） |
+| K 线 bar | BarAccepted → BarPersisted → （可选）派生重建 | 与 Raw 是独立事务/后台任务，可能先于 Raw Persisted；失败可由 Raw 重建（Phase 2 完善） |
+| 展示 push | Published（内存） | 允许合并/丢弃；不能作为持久化确认依据 |
+| 分区 partition | Archived → Verified | 按 trading_day/exchange（数据湖）或 instrument/resolution（内部归档）成批归档；可合并/覆盖重写，Verified 是当时点的校验结果 |
+
+**为什么生命周期如此设计**：
+
+1. **按“数据实际存在的位置/可恢复性”分层，而不是按时间强行串联**：每个阶段对应不同的存储介质与失败域——CTP 回调线程内存（Received/AdapterQueued）、归一化事件对象（Normalized）、有界队列内存（Accepted）、DuckDB 事务（Persisted）、Parquet 文件 + Catalog（Archived/Verified）。只有区分这些边界，才能回答“数据丢了发生在哪一步”“重启后哪些能恢复”。
+2. **Accepted ≠ Persisted**：Accepted 仅表示进入 Raw 内存队列，进程崩溃会丢失；Persisted 才表示事务提交、可从 Raw 重放。Checkpoint 必须绑定 Persisted 边界，否则重启恢复会误判数据完整。
+3. **Normalized 位于 Accepted 之前**：先过滤无效/未知/非交易时段/乱序快照，避免污染持久队列与后续统计；被拒绝的数据也必须计数/进入缺口，而不是消失。
+4. **Raw 与 Bar/展示路径分开**：展示路径（Hub→Push）要低延迟，允许合并/丢弃；K 线是可由 Raw 重建的派生结果，与 Raw 分属独立事务。因此生命周期是**分支 DAG**而非单线，不能用展示可见或 Bar 已写入来推断 Raw 已持久化。
+5. **Archived/Verified 独立且是分区/批次级**：Parquet 文件提交与 Catalog 更新不是同一事务（Phase 0 R-05），且数据湖归档可在会话结束后批量进行、分区会合并重写；所以不能把“某事件已归档”视为逐事件瞬时状态，只能表示其所属分区在某个时刻通过校验。
+6. **失败显式且可观测**：所有丢弃/拒绝/失败/丢失都应映射到指标、健康状态和 `DataGap`，不能静默；这也决定了 Phase 1 必须先补最小埋点（A-01/A-02）再改语义。
+
+#### I.3.2 组件职责（Phase 1 目标）
+
+```text
+CTP 回调线程（非阻塞，只做快照构造 + TryWrite）
+  └─ FtdcMdSession._ticks（有界；满时计数并标记 shard 完整性）
+       └─ 每分片读循环（ReconnectController → CtpMarketDataSession/Normalizer）
+            └─ WorkerEventRouter
+                 ├─ Raw 入队（有界；背压/受控丢弃，显式计数）
+                 │    └─ RawWriter 单消费者
+                 │         └─ DuckDB：事件+checkpoint 同事务提交
+                 ├─ 聚合 → BarWriter（有界；背压/受控丢弃）
+                 │    └─ DuckDB：分钟线 UPSERT（独立事务）
+                 │    └─ 派生重建（仅收盘/按需或显式开关，不在实时默认）
+                 └─ MarketEventHub → PushService（展示路径，允许合并）
+  ├─ 健康/指标循环（只读内存态，不等待 DuckDB 读；不执行归档）
+  ├─ 归档任务（独立后台任务/阶段；分页读；记录状态/耗时/内存；失败不杀采集）
+  └─ API（/api/v1 从独立数据湖读；旧 /api/bars 读取 Worker DuckDB 需保护或改道）
+```
+
+#### I.3.3 数据所有权与兼容约定
+
+- **DuckDB `market_raw_events`**：原始事件事实源，保持现有表结构与 `SchemaVersion`；Phase 1 只修正 checkpoint/写入事务语义和性能，不改变事件 payload 语义。
+- **DuckDB `market_bars_1m` / `market_bars_derived`**：K 线派生表；保留现有主键与 UPSERT/Replace 语义。
+- **Parquet 数据湖**：保持 `ticks/source={source}/exchange={EX}/trading_day={d}/ticks.parquet` 与 `coverage.json` 布局；Phase 1 不迁移历史分区。
+- **扩展原则**：新增表/列/指标必须有版本与兼容读取；对现有单测与旧版本读取保持兼容；未经批准不执行破坏性迁移。
+
+---
+
+### I.4 MD-02 数据生命周期与持久化确认设计
+
+#### I.4.1 事件/快照唯一性（含 D-01 处理边界）
+
+现状：
+- 一个快照分配一个全局 `Sequence`（`MarketEventSequence.Next`），快照内 Trade/Quote/Depth/State 共享该 sequence；Raw PK 为 `(instrument_id, event_sequence, event_kind)`；
+- 多档 Depth 最多 8 个事件共享 `(instrument, sequence, kind=Depth)`，会与 PK 冲突（当前 SimNow 2–5 档为 0 未触发，见 Phase 0 D-01）。
+
+**设计约定（Phase 1 最小方案，已确定）**
+1. **快照标识**：`(InstrumentId, Sequence)` 唯一标识一个快照；`Sequence` 仍由全局共享 `MarketEventSequence` 分配，不改变现有语义。
+2. **事件级标识**：保留 `Kind`，并为同一快照内同 Kind 的多个事件增加稳定**子序号/子键**（例如 `SubIndex` 或按 `Side/Level` 规范化为事件键）：
+   - 方案 A（推荐，最小兼容）：事件键 = `(InstrumentId, Sequence, Kind, SubIndex)`，Trade/Quote/State 的 `SubIndex=0`，Depth 用固定映射 `Bid 2..5 → 1..4`、`Ask 2..5 → 5..8`（或等价规范化）；DuckDB Raw 表与 Parquet、去重逻辑统一使用该事件键。
+   - 方案 B（长期）：引入全局 `EventId`（单调号/ULID/哈希），所有事件以 EventId 唯一标识；与 V1.0 EventId/CorrelationId 设计对齐。属于更大 Schema 变更，不作为 Phase 1 默认实施。
+   - D-01 触达任务书 §14 停止条件（核心数据模型/Raw 存储格式），**本设计不授权修改 Raw 主键（D-01 单独审批）**；在批准方案 A 前，Phase 1 可先增加“多档 Depth 检测/保护”：当归一化将产生多个同 `(Sequence, Kind)` 的 Depth 时，显式记录告警/计数并进入失败保护（避免未来启用五档源时静默写入失败），或经批准后一次性实施方案 A 与兼容迁移/回滚设计。
+3. **事件/诊断关联字段**：按 V1.0 F.5 兼容 Schema 设计 `EventId/CorrelationId/CausationId/RunId` 的引入路径；Phase 1 至少保证事件在日志/指标中可通过 `(instrument, sequence, kind, subIndex)` 定位；具体字段落地以单独兼容 Schema 变更评审为准。
+4. **重复识别**：明确 `(Instrument, Sequence, Kind, SubIndex)` 在 Raw 中的唯一性；重连后新会话重新分配全局 sequence，不做内容去重时仍可在质量/缺口报告中记录重复风险（不改变现有正常流程）。
+
+#### I.4.2 Accepted 与 Persisted 的确认语义
+
+| 状态 | 产生条件 | 持久化 | 查询/观测 |
+| --- | --- | --- | --- |
+| Received | CTP 回调构造快照成功 | 否 | `marketdata.ticks.received`（按 shard）；本轮已收到计数 |
+| Normalized | 归一化校验通过并生成事件组 | 否 | 归一化成功/拒绝计数日志 |
+| Accepted | 事件成功进入 Raw Channel（`TryWrite=true`） | 否（仅内存队列） | `rawEnqueued` / `rawQueueDepth` / `rawQueuePeak` 指标；不能作为持久化依据 |
+| Persisted | `WriteRawBatchAsync` 事务成功提交，且该快照全部事件已包含在已提交范围内 | 是（DuckDB Raw） | 提交批次计数/耗时/失败数；checkpoint；健康/状态字段 |
+| Archived | Parquet 分区写入 + Catalog 登记（Phase 2 状态机完善） | 是（Parquet） | 归档状态/耗时/校验结果 |
+| Verified | 归档文件大小/SHA256/行数校验通过 | 是 | 校验报告/健康字段 |
+
+- 时间顺序提示：`Accepted` 发生在 Router `RawMarketDataWriter.TryWrite`；`Persisted` 发生在稍后的后台批次提交。两者之间事件同时已被 `MarketEventHub.Publish` 到展示路径（`Published`）并进入 `MinuteBarAggregator`；因此“下游已看到”“Bar 已写入”均不能推出 Raw 已 Persisted。K 线写入（T6）与 Raw 提交（T5）无全局先后约束。
+- `RawMarketDataWriter` 的 `Written` 仅在 `WriteRawBatchAsync` 成功后累加（现有语义保留），明确其含义为 Persisted 事件数；`Enqueued` 仅表示 Accepted。
+- `marketdata.raw.written` / `marketdata.raw.enqueued` / `raw.failed` / `raw.queue.depth` 分别计数；缺少 `enqueued`/`failed` 指标为 Phase 1 需补齐（A-01）。
+- 批次失败策略：单批事务失败时不得部分算作 Persisted；记录失败原因、失败批次范围、当前 checkpoint，按设计决定“停止采集并进入健康故障/降级”或重试策略；默认遵循任务书“失败显式”，不得静默继续推进 checkpoint。
+
+#### I.4.3 快照完整性与 Checkpoint 实现方案（MD-02 细化）
+
+##### I.4.3.1 目标不变量
+
+1. **快照原子持久化**：一个快照的所有事件要么全部出现在同一个已提交的 Raw 事务范围内，要么该快照被明确记录为缺口；不允许“同快照部分事件已 Persisted”。
+2. **Checkpoint 连续**：`checkpoint = max{ S | 所有序列 1..S 的快照均已 Persisted 或已显式记录为 DataGap }`（起点为启动时持久化 checkpoint）；不得取“最新收到”或“批内最大 sequence”。
+3. **失败不推进**：任何数据库事务失败、回滚或进程崩溃，checkpoint 不得超前于实际成功提交的数据；未完成数据必须可被识别（缺口记录/日志/恢复扫描）。
+4. **顺序可恢复**：重启后 `MarketEventSequence` 从持久化 checkpoint 之后继续，不重用已持久化序列，也不会因乱序提交产生孤立的高序号 Raw 行。
+5. **Accepted ≠ Persisted**：只有 `WriteRaw*` 事务 Commit 成功后才更新 `Persisted` 和内存 checkpoint 缓存；`Accepted` 仅表示进入 Raw 队列。
+
+##### I.4.3.2 元数据契约：快照组与事件序号
+
+为在不改变现有 `(instrument_id, event_sequence, event_kind)` Raw 主键的前提下识别快照完整组（D-01 多档 Depth 主键问题另行审批），拟对 `MarketEventHeader` 做**向后兼容的附加字段**（init 属性，JSON 可缺省）：
+
+| 字段 | 类型 | 含义 | 兼容约定 |
+| --- | --- | --- | --- |
+| `EventIndex` | `int` | 事件在快照事件组中的 0 基序号（按正常化生成顺序 Trade→Quote→Depth...→State 或统一枚举顺序） | 旧数据缺省为 0 |
+| `EventCount` | `int` | 该快照事件组的总事件数（正常 ≥1，因为至少有 InstrumentState） | 旧数据缺省为 0，表示“遗留单事件/未知组”，按旧行为处理，不参与完整性校验 |
+
+设计约定：
+- `CtpMarketEventNormalizer.TryNormalize` 生成事件组后，为每个事件设置 `EventIndex = i`、`EventCount = events.Count`；`Sequence` 仍为该快照的全局序号（不变）。
+- `(InstrumentId, Sequence)` 唯一标识快照；`(InstrumentId, Sequence, EventIndex)` 唯一标识快照内事件（后续 D-01 可将 `EventIndex` 作为事件级唯一键的一部分或映射为 `SubIndex`，避免另造一套子序号）。
+- 传输到 Worker 时建议引入内部 `NormalizedSnapshot`（`InstrumentId`、`Sequence`、`EventCount`、`Events` 数组），**整快照作为 Raw 队列的入队单元**；`IMarketDataSession.ReadAsync` 可保留现有逐事件接口供兼容消费者/测试使用，Worker 路径使用快照组枚举/回调（具体接口形态在实施设计中落地，G1 批准后编码）。
+- 历史/旧事件 `EventCount == 0`：视为单事件快照，保持现有行为；不追溯修改历史数据。
+
+**为什么选择向后兼容字段 + 快照组，而不是改现有 sequence 语义**：
+- 现有 Push/SignalR、LiveTickArchiver、Consumer 均依赖“同一快照共享 Sequence”的分组语义，不能把 Sequence 改成逐事件唯一；
+- 增加 EventIndex/EventCount 能以最小侵入表达快照完整性，且不改变现有 API/存储表结构（仅 payload JSON 增字段）；
+- 若后续需要按 SQL 查询事件序号或解决 D-01 多档冲突，可将 EventIndex 提升为列/主键组成部分，需单独审批与兼容迁移（见附录 I §I.4.1、§I.7）。
+
+##### I.4.3.3 入队与 Accepted 语义
+
+推荐将 Raw 入队从“逐事件 TryWrite”改为**快照组原子入队**：
+
+1. 归一化器输出 `NormalizedSnapshot`（完整事件数组）→ Router 收到整组。
+2. Router 先调用 `RawMarketDataWriter.TryWriteSnapshot(snapshot)`（一次 Channel 写入一个组）：
+   - 成功：该快照全部事件进入 Accepted（内存队列）；`PendingEvents += snapshot.EventCount`，受 `RawQueueCapacity` 约束（按事件数计容量，保持现有容量语义）。
+   - 失败（队列满/Writer 故障）：不写入任何事件；由 Router/Writer 记录该 `Sequence` 的 `DataGap`（`RawQueueDropped` 原因）并通知健康降级；不得只写入快照的一部分。
+3. Raw 入队成功后，Router 再逐事件执行展示/聚合分支（`MarketEventHub.Publish`、`MinuteBarAggregator.TryProcess`）；这些分支异常必须按 MD-03 隔离处理，**不得反向影响已 Accepted 的 Raw 快照**，也不得触发整分片重连。
+4. 若快照在归一化前被丢弃（CTP `_ticks` 满）或归一化拒绝（OutOfSession/OutOfOrder/TradingDayMismatch 等），尚未分配 Sequence 的不会产生序列空洞；已分配 Sequence 后被丢弃的必须写入缺口/日志，由 checkpoint 算法按缺口推进。
+
+> 若 G1 认为引入快照组接口改动过大，可退化为“逐事件入队 + EventIndex/EventCount 完整性追踪”，但必须解决跨事件部分入队/部分提交和丢事件通知问题，复杂度和出错面更高；本方案推荐快照组原子入队。
+
+##### I.4.3.4 RawWriter 内部算法：重排窗口 + 连续提交 + 缺口推进
+
+RawWriter 队列元素为 `NormalizedSnapshot`（含全部事件）。单消费者维护：
+
+```text
+nextSequence      = 持久化 checkpoint + 1       // 下一个等待提交的连续序列
+reorder           = SortedDictionary<long, Snapshot>()  // 已收到但尚不能提交的乱序快照（有界）
+readySnapshots    = Queue<Snapshot>()           // 从 nextSequence 开始的连续完整快照
+pendingGaps       = List<DataGapRecord>()       // 尚未随事务持久化的缺口记录
+gapSince          = null | timestamp            // nextSequence 缺失的起始等待时间
+```
+
+**接收处理**（单消费者线程）：
+
+```text
+OnSnapshot(snapshot):
+    if snapshot.Sequence < nextSequence:
+        // 重复/过期快照（正常不会出现；记录 duplicate/stale 指标，不重复写）
+        return
+    if reorder/ready 已存在该 Sequence:
+        record duplicate; return
+    if reorder.Count >= MaxReorderSnapshots:        // 有界缓冲；触发背压/显式健康降级，不静默丢
+        apply backpressure / mark degraded (MD-03 策略)
+        return / 等待
+    reorder.Add(snapshot.Sequence, snapshot)
+    DrainContiguous()
+    UpdateGapTimer()
+    MaybeFlushBySize()
+```
+
+**连续推进**：
+
+```text
+DrainContiguous():
+    while reorder.Remove(nextSequence, out snapshot):
+        if readyEvents.Count > 0 && readyEvents.Count + snapshot.EventCount > BatchSize:
+            FlushBatch()            // 不拆分快照：先提交当前完整快照批次
+        Add all snapshot events to readyEvents
+        readySnapshots.Enqueue(snapshot)
+        nextSequence++
+    UpdateGapTimer()
+```
+
+**缺口超时推进**：
+
+```text
+UpdateGapTimer():
+    if reorder.Count > 0 (存在更高序号) and nextSequence 不在 reorder:
+        gapSince ??= UtcNow
+    else:
+        gapSince = null
+
+OnTimer(now) / MaybeFlush():
+    if gapSince != null && now - gapSince >= SnapshotGapTimeout:
+        // nextSequence 没有到达（丢快照/异常中断/分片长期缺失）
+        AddGap(sequence=nextSequence, instrument=?, reason=MissingSnapshot)
+        nextSequence++
+        gapSince = null
+        DrainContiguous()           // 将 reorder 中后续连续快照移入 ready
+    FlushBatch()                    // 定时 flush 仅提交连续完整快照 + 缺口
+```
+
+**批次提交**：
+
+```text
+FlushBatch():
+    if readyEvents.Count == 0 && pendingGaps.Count == 0: return
+    checkpoint = nextSequence - 1       // readyEvents/pendingGaps 已覆盖到该连续边界（含缺口）
+    batch = RawWriteBatch(
+        Events = readyEvents (完整快照事件，按 Sequence 升序，不拆快照),
+        Gaps = pendingGaps,
+        CheckpointSequence = checkpoint)
+    try:
+        store.WriteRawBatchAsync(batch, token)  // 单事务：写事件 + 写缺口 + 写 checkpoint
+        // 仅成功后：
+        PersistedSnapshots += readySnapshots.Count; PersistedEvents += readyEvents.Count
+        lastCheckpoint = checkpoint; lastCommitAt = now
+        clear readyEvents/readySnapshots/pendingGaps
+    catch Exception:
+        // 不推进 checkpoint、不清空对应持久化状态；记录 PersistenceFailed 指标/日志
+        // 停止消费者并按 MD-03/Worker 策略进入健康故障（不静默继续）
+        throw / mark failed
+```
+
+**关键点**
+- **快照不跨批**：`BatchSize` 以事件计数，遇到快照会超出时先提交已有完整快照；单快照最多约 11 个事件（Trade+Quote+8 Depth+State），不会超过正常批量。
+- **乱序来自多分片**：全局 Sequence 在分片归一化时原子分配，到达 RawWriter 的顺序可能不同；`reorder` 窗口以最小缓冲吸收分片间调度差异。
+- **缺口超时只在有更高 Sequence 待处理时启动**：避免午休/夜间无行情时误判缺口；默认 `SnapshotGapTimeout` 建议 5,000 ms（可配置；默认 5,000 ms，需用 Phase 1 压测验证跨分片抖动/GC 停顿不会造成误判）。
+- **队列容量与重排缓冲有界**：`RawQueueCapacity` 继续按事件数限制接收队列；`MaxReorderSnapshots`（建议按容量比例或配置，例如 20,000 快照）限制乱序窗口，超限按 MD-03 背压/健康降级处理，不静默丢弃。
+- **缺口原因**：`MissingSnapshot`（超时未到达）、`RawQueueDropped`（入队失败通知）、`IncompleteSnapshot`（事件数不足/索引冲突，若采用逐事件路径）、`NormalizationRejected`、`Reconnect` 等；均进入 `DataGap` 表/日志/健康。
+
+##### I.4.3.5 事务边界与 Checkpoint 持久化
+
+- 新 store 写入接口（名称示意，兼容旧方法）：
+
+```text
+RawWriteBatch {
+  IReadOnlyList<RawMarketDataRecord> Events;   // 完整快照事件，按 Sequence, EventIndex 排序
+  IReadOnlyList<RawGapRecord> Gaps;            // 本次一并持久化的缺口
+  long CheckpointSequence;                     // 本次提交后的连续 checkpoint
+}
+
+IRawMarketDataStore.WriteRawBatchAsync(RawWriteBatch batch, CancellationToken ct)
+```
+
+- 同一 DuckDB 事务内依次：插入/追加 Raw 事件 → 插入 `market_data_gaps` 缺口行 → 更新 `market_checkpoints('raw-events')` 为 `CheckpointSequence` → Commit。
+- 仅 Commit 成功才视为 Persisted；失败则全部回滚，checkpoint 不变，`_lastCheckpointSequence` 不变；记录失败原因/批次范围/当前 checkpoint。
+- 旧 `WriteRawBatchAsync(ReadOnlyMemory<RawMarketDataRecord>)` 可保留给旧测试/遗留代码，但 Worker 使用新接口；旧接口不再由实时链路调用（或内部包装为按现有方式写，不参与新 checkpoint 语义需注明）。
+- Checkpoint 读取：启动时读取 checkpoint 表（新语义只信任 checkpoint 表；对旧库兼容见 4.3.6）；健康循环读取内存缓存 `lastCheckpoint`，不查库。
+- 新增 `market_data_gaps` 表（只新增、不改现有表）：
+
+```sql
+CREATE TABLE IF NOT EXISTS market_data_gaps (
+  gap_id BIGINT PRIMARY KEY,          -- 进程内递增/或 (sequence,type) 唯一键
+  sequence BIGINT,                    -- 可为空（归一化前丢弃无序列）
+  instrument_id BIGINT,               -- 可为空（分片级/未知）
+  stage VARCHAR NOT NULL,             -- Ingest / RawQueue / Persistence / Recovery ...
+  reason VARCHAR NOT NULL,            -- MissingSnapshot / RawQueueDropped / ...
+  detected_at TIMESTAMPTZ NOT NULL,
+  details VARCHAR                     -- JSON：shard、expected/actual event count 等
+);
+```
+
+> 设计确定：新增 `market_data_gaps` 表并保持现有 Raw 表主键/列结构不变；`MarketEventHeader` 的 `EventIndex/EventCount` 为 JSON 可选字段，新写入 Raw 记录的 `SchemaVersion` 标记为 2（读取器兼容 1/缺省字段）；最终字段类型在编码时按 DuckDB 类型映射测试确认，仍属数据模型变更，实施前按任务书 §14 完成 G1 实施批准。
+
+##### I.4.3.6 重启恢复与遗留数据兼容
+
+1. **启动读取 checkpoint**：读取 `market_checkpoints('raw-events')`；`MarketEventSequence` 从 checkpoint+1 开始。
+2. **一致性检查**：
+   - 新语义下任一已提交批次只写到连续 checkpoint，因此理论上 Raw 中不应存在 `event_sequence > checkpoint` 的已提交快照；若发现（旧版本遗留/异常），记录 `Recovery` 缺口/告警并报告，不静默当作完整。
+   - 对 checkpoint 之前已持久化 Raw：默认已按快照原子提交；不追溯历史数据。
+   - 旧库（本改造前）可能含部分快照（旧 checkpoint 取 max sequence），启动时记录 legacy 检测结果，不修改旧数据；新事件从旧 checkpoint+1 继续，旧区间质量标记由既有质量报告负责。
+3. **未完成数据识别**：
+   - 进程崩溃时 `reorder`/`readySnapshots`/`pendingGaps` 中未 Commit 的快照全部丢失；由于它们未持久化，Raw 中无对应行，checkpoint 停留在崩溃前最后提交边界；
+   - 启动时记录 `Recovery` 事件（日志 + 可选 `DataGap` 记录开始时间=最后提交时间/恢复扫描时间，原因 `UncommittedOnCrash`，序列范围不可精确重建时标注未知）；运维可通过 checkpoint、最后提交时间、重启时间识别未持久化窗口；
+   - 已追加但未提交的快照不影响重启后的序列分配（从 checkpoint+1 重新使用）；不会与已持久化行冲突。
+4. **恢复重建**：`WorkerRecoveryService` 继续仅基于已 Persisted Raw 重建最近 2 天分钟线；缺口区域由 `HasGap`/质量报告/`DataGap` 体现，不凭空补齐。
+5. **回滚兼容**：旧版二进制读取新 checkpoint（数值）仍为最大 sequence，行为兼容；但旧版不理解 `market_data_gaps`/EventIndex，仅按旧语义读写；回滚前需评估是否停止新格式写入或仅用于只读恢复（写入 G1/发布回滚方案）。
+
+##### I.4.3.7 方案对比（为何推荐“重排窗口 + 快照组”）
+
+| 方案 | 做法 | 优点 | 风险/不足 | 结论 |
+| --- | --- | --- | --- | --- |
+| **A. 快照组 + 重排窗口（推荐）** | 快照组原子入队；RawWriter 按 Sequence 连续提交；缺口超时记录后推进 | 满足连续 checkpoint；快照不拆批；重启简单（无高序号已提交行）；分片并发不变 | 需要有界 reorder 缓冲与 gap timer；超时值需压测确认；接口改动中等 | Phase 1 推荐 |
+| B. 逐事件入队 + 已提交集合/缺口 | 事件逐个入队；维护已提交序列集合，计算最大连续；允许乱序提交 | 不改队列粒度 | 持久化高序号行导致重启序列复用复杂；需处理同快照部分提交；内存/恢复状态复杂 | 不推荐 |
+| C. 单点串行分配序列 | 将 Sequence 分配移到单消费者/Router 串行点使到达有序 | checkpoint 简单 | 改动 normalizer/session 接口与并发模型；影响 EventHub/聚合顺序，改动大 | 不作为 Phase 1 最小方案 |
+| D. 当前 max(sequence) 继续使用 | 无改动 | 无 | checkpoint 可能超前于完整持久化，不满足 MD-02 | 不采用 |
+
+##### I.4.3.8 指标、日志与健康（MD-02 相关）
+
+- Counter：`marketdata.raw.snapshots.received`、`raw.snapshots.complete`、`raw.snapshots.persisted`、`raw.snapshots.dropped`、`raw.snapshots.incomplete`、`raw.gaps.total{reason}`、`raw.batch.failed`、`raw.batch.commits`；
+- Histogram：`raw.batch.commit.duration`、`raw.snapshot.completeness.wait`（若需要）、`raw.gap.timeout`；
+- Gauge：`raw.queue.depth`（事件/快照）、`raw.queue.peak`、`raw.reorder.depth`、`raw.checkpoint.sequence`、`raw.checkpoint.lag`、`raw.last.commit.time`、`raw.uncommitted.snapshots`；
+- 日志（结构化字段）：`shard/instrument/sequence/eventCount/eventIndex/checkpoint/reason/batchSize/duration/errorCode`；
+- 健康：`degradedReasons` 增加 `snapshotGap`、`snapshotIncomplete`、`checkpointStalled`、`rawReorderHigh`、`persistenceFailed`；`worker.json` 可展示 `checkpoint`、`reorderDepth`、`gapCount`、`lastCommitAt`（字段增删需兼容客户端）。
+
+##### I.4.3.9 测试与验收矩阵（MD-02）
+
+| 用例 | 场景 | 期望 |
+| --- | --- | --- |
+| M2-T1 元数据 | 正常化不同组合（Trade+State、Trade+Quote+Depth(多档)+State） | 每个事件 `EventIndex` 覆盖 0..N-1，`EventCount=N`；序列化/反序列化兼容旧 JSON |
+| M2-T2 快照原子 | BatchSize 小于两个快照事件数之和 | 批次在快照边界切分；Raw 中无部分快照 |
+| M2-T3 乱序提交 | 分片并发/人为乱序投入 102、101、100 | 按 100、101、102 连续提交；checkpoint=102 |
+| M2-T4 缺口超时 | 100 到达后 101 缺失、102 到达；等待超时 | 记录 gap(101)；102 与 checkpoint=102 同事务提交；Raw 中无部分 101 |
+| M2-T5 入队失败 | Raw 队列满导致快照 101 未入队，随后 102 到达 | gap(101) 原因 RawQueueDropped；checkpoint 正常推进；健康降级记录 |
+| M2-T6 提交失败注入 | `WriteRawBatchAsync` 抛异常 | 事务回滚；checkpoint 不变；`Persisted` 不增加；记录失败并停止/降级；重启从旧 checkpoint 恢复 |
+| M2-T7 强杀重启 | 提交后/未提交前分别强杀测试进程 | 重启 checkpoint = 最后成功提交；无孤立高序号 Raw 行；未提交窗口可识别；序列从 checkpoint+1 继续 |
+| M2-T8 重复/过期 | 重复投递已提交 sequence | 不重复写、不推进异常；duplicate 指标/日志 |
+| M2-T9 遗留兼容 | `EventCount=0` 旧事件/旧库启动 | 按旧语义处理；不报错；新事件正常混用（新事件从旧 checkpoint+1 起） |
+| M2-T10 重排上限 | reorder 超过 `MaxReorderSnapshots` | 按 MD-03 背压/降级策略处理，不静默丢失；健康可见 |
+| M2-T11 并发 | 与 MD-01 分页读取/归档并行、8 分片合成流量 | checkpoint 连续、无丢包、无部分快照、队列有界；指标符合阈值 |
+
+##### I.4.3.10 实施切片与审批依赖
+
+1. **M2-S1 元数据与快照组**：`EventIndex/EventCount`（`MarketEventHeader` init 字段）+ 归一化赋值 + `NormalizedSnapshot` 内部组 + 兼容旧路径；仅新增字段，不改存储表；
+2. **M2-S2 RawWriter 算法**：队列元素改为快照组；实现 `nextSequence/reorder/ready/pendingGaps/gap timer`；新增 `RawWriteBatch` 存储接口与 `market_data_gaps` 表（G1 实施批准后）；实现 checkpoint 同事务提交；
+3. **M2-S3 Worker/恢复/观测**：Router 快照组接入；健康/指标/日志；启动恢复与 legacy 检测；`ReadCheckpointCoreAsync` 调整；
+4. **M2-S4 测试与验证**：M2-T1～T11；临时库并发/故障注入/强杀测试；与 MD-01、MD-03 联合压测；更新本设计文档与整改报告。
+
+**审批依赖**
+- `EventIndex/EventCount` 与 `NormalizedSnapshot` 接口变更、新增 `market_data_gaps` 表、RawWriter/Store 接口变更需 G1 评审批准（涉及数据模型/持久化行为，任务书 §14 第 1/6 条边界）；
+- D-01（Raw 主键是否加入事件标识）单独审批，不阻塞 M2-S1～S3（可先做防护性校验）；
+- 旧 `WriteRawBatchAsync` 与现有测试/工具需兼容，不得修改历史数据。
+
+#### I.4.4 数据缺口（DataGap）最小契约
+
+Phase 1 先定义模型与持久化/可查询方案（完整查询与 API 可 Phase 2 扩展）：
+
+```text
+DataGap:
+  GapId、InstrumentId?、Sequence?、StartTime、EndTime、Reason（Dropped/NormalizationRejected/Reconnect/Corruption/Unknown）、
+  Stage（Ingest/RawQueue/BarQueue/Persistence/Archive）、IsResolved、DetectedAt、ResolvedAt、PayloadRef?
+```
+
+- 触发来源：CTP `_ticks` 丢弃、Raw/Bar 队列满受控丢弃、归一化连续/关键拒绝、重连期间缺口、持久化/归档失败；
+- 存储：新增兼容表（如 `market_data_gaps`）或日志/状态文件（实现前评审）；不得改动现有 Raw 事件语义；
+- 查询/报告：健康文件 `degradedReasons`、质量报告与最终 `session-report.md` 可按缺口汇总展示。
+
+#### I.4.5 质量门禁与可观测性（A-01/A-02/A-06）
+
+- **指标补齐**（最小集）：
+  - 接入：`marketdata.ctp.received`、`ctp.queued`、`ctp.dropped`、`ctp.queue.depth`（分 shard），归一化拒绝分类计数；
+  - 队列：Raw/Bar 当前深度（已有）+ **峰值**、入队/丢弃/失败、队列满/等待时长；
+  - 持久化：批次提交次数/成功/失败、批次大小、提交耗时 Histogram（P50/P95/P99 可由后端计算）、最后成功提交时间、checkpoint（内存值）、未完成快照数；
+  - 聚合/归档/恢复：分钟线写入/丢弃、聚合处理耗时、修订计数；归档阶段耗时（读/写/校验）、文件数/字节数、内存峰值、校验失败；启动恢复耗时/重建条数；
+  - Hub/Push：Hub 丢弃、会话断开原因（已有 PushDropped 扩展）。
+- **日志字段**：shard、instrument、sequence、kind、subIndex、reason/errorCode、duration、batchSize、checkpoint 等结构化字段；禁止记录凭据/密码/账户敏感信息。
+- **健康状态**：保留 `healthy` 与 `degradedReasons`，新增清晰原因（`ctpDropped`、`rawQueueHigh`、`persistenceFailed`、`archiveFailed`、`checkpointLag` 等），组件级状态可作为后续 MD-07 扩展；`worker.json` 中状态字段与聚合健康保持一致。
+- **质量门禁**：`Rejected/RawDropped/BarsDropped/PushDropped` 或关键持久化/归档校验失败 → `FAIL`（或 `FAIL_DATA_LOSS`）；健康率/重连/延迟类 → `PASS_WITH_WARNINGS`；阈值配置化并在报告记录版本；MD 登录超时按修正后的 UTF-8 + 断开行计数（工作区已有脚本修复）。证据采集将缺失指标输出为明确空值/`null` 与 0 区分。
+
+---
+
+### I.5 MD-01 DuckDB 读写隔离与并发治理设计
+
+#### I.5.1 问题与目标
+
+**证据（Phase 0）**
+- `DuckDbRawMarketDataStore` 单一 `DuckDBConnection` + `SemaphoreSlim _gate(1,1)`（`:24`）；`ReplayAsync`（`:203-232`）、`ReadMinuteBarsAsync`（`:452-486`）、`ReadDerivedBarsAsync`（`:624-658`）在 `yield return` 异步枚举期间持续持有 `_gate`；`WriteRawBatchAsync`（`:147`）等写操作必须等待同一 gate。
+- 临时实验（Phase 0 并发报告）：保持 Replay 枚举 500ms 不结束时，并发 `WriteRawBatchAsync` 500ms 后仍未完成，直到 Replay 释放才开始。
+- Worker 健康主循环内联执行归档（`MarketDataWorker.cs:718`）、质量报告（`:733`）、合约宇宙刷新（`RefreshUniverseAsync` 内含 TD 发现、订阅变更和 `PersistInstrumentCatalogAsync`）、每 5s `GetCheckpointAsync`（`:549`，同样等待 `_gate`）。
+- `LiveDerivedRebuild` 默认 `true`（`WorkerOptions.cs:91`）：每次 `MinuteBarWriter` flush 后对受影响合约按交易日执行 `ReadMinuteBarsAsync`（全程持 gate）→ `DerivedBarAggregator` → `ReplaceDerivedBarsAsync`。
+- 旧 `/api/bars` 通过 `InProcessMarketDataConsumer.GetBarsAsync` 直接调用 Worker DuckDB 读方法，无超时/并发限制；`/api/v1/*` 使用独立内存连接读数据湖，但与采集同进程共享 CPU/内存/IO。
+- 启动恢复 `WorkerRecoveryService` 在 Raw Writer 启动前执行，当前每合约 `ReplayAsync` / `ReadMinuteBarsAsync` 全量枚举；空库启动恢复约 1.3s，有数据全市场耗时未测。
+
+**目标**
+1. 实时 Raw/Bar 写入在并发归档、恢复、旧 API 查询下不被单个读任务不可接受地阻塞。
+2. 健康主循环绝不等待数据库长操作或归档；停止标记、健康快照按 `HealthIntervalSeconds` 持续更新。
+3. 归档失败不终止采集；归档游标只在成功校验后推进。
+4. `LiveDerivedRebuild` 全市场默认不占实时路径；旧 `/api/bars` 有明确超时/并发边界。
+5. 所有并发行为有指标/日志/测试可验证，且不改历史数据、不引入破坏性表结构变更。
+
+#### I.5.2 访问路径与并发边界
+
+| 访问路径 | 当前问题 | Phase 1 目标设计 |
+| --- | --- | --- |
+| `WriteRawBatchAsync`（Raw Writer 单消费者） | 等 `_gate`；可能被 Replay/归档长时间阻塞 | 保持事务正确；每次批提交短暂持锁；门控等待时长纳入指标；与 MD-02 快照组/连续 checkpoint 联合设计 |
+| `UpsertMinuteBarsAsync` / `Replace*`（Bar Writer/派生重建） | 等 `_gate`；派生重建在实时 flush 中触发 | 实时只 UPSERT 分钟线；派生重建默认关闭/按需；保持短事务 |
+| `ReplayAsync`（归档、恢复、MinuteBarRebuilder、LiveTickArchiver 等） | 枚举全程持 `_gate`，调用方暂停就阻塞写入 | 改为**分页短锁**（见 5.4）；调用方消费页时不持锁；顺序与现有结果一致 |
+| `ReadMinuteBarsAsync` / `ReadDerivedBarsAsync`（归档、质量报告、旧 API、重建） | 同上 | 同上分页短锁；按键集游标分页 |
+| `GetCheckpointAsync`（Worker 健康循环每 5s） | 等 `_gate`，健康循环可能被阻塞 | 健康循环读取无锁内存缓存 `LastCheckpointSequence`（提交成功后更新）；不再查库 |
+| `CheckpointAsync`（DuckDB `CHECKPOINT;`）与 `DisposeAsync` | 持 `_gate` 执行可能耗时 | 仅停止/无实时写入窗口执行；记录耗时；不与归档并行 |
+| `ReadInstrumentsAsync` / `UpsertInstrumentsAsync` | 等 `_gate`；宇宙刷新在健康循环 | 保持短查询；宇宙刷新移出健康循环（后台单飞任务），不阻塞健康/停止 |
+| 旧 `/api/bars`（`InProcessMarketDataConsumer.GetBarsAsync`） | 无超时/并发限制、共享 `_gate` | 分页短锁 + `MaxConcurrentLegacyReads` 信号量 + 查询超时（`LegacyQueryTimeoutSeconds`）；超时返回 API 错误（503/504）并计数；长期引导改读数据湖 |
+| `/api/v1/*`（`DuckDbHistoricalLakeQueryStore`） | 独立 DuckDB 内存连接读 Parquet；同进程资源竞争 | 保持独立连接；沿用/完善查询超时、范围与并发限制；Phase 1 混合负载压测量化，必要时后续拆分进程 |
+| 启动恢复 `WorkerRecoveryService` | 启动期 Replay/Read 全量枚举；耗时未测 | 使用分页短锁与取消；记录每阶段耗时/内存；不急于 Phase 1 改恢复算法（Phase 2/3 继续） |
+| 归档任务（`WorkerArchiveService`） | 健康主循环内联执行；失败抛异常终止 Worker；读取持 gate | 移出健康循环到独立后台任务/协调器（5.5）；分页读取；失败不杀采集；状态/耗时/内存可观测 |
+
+#### I.5.3 方案选型（已确定）
+
+- **方案 1（Phase 1 推荐）：分页短锁读取 + 健康/归档解耦**
+  - 改造所有长读接口为“短时间持 `_gate` 读取一页 → 释放 → 交给调用方消费/处理 → 下一页面重新获取 `_gate`”；
+  - 健康循环只读内存态；归档移出主循环；宇宙刷新移出主循环；`LiveDerivedRebuild` 默认关闭；旧 API 加超时/并发限制；
+  - 优点：不改变 DuckDB 单连接/单写者模型，不依赖多连接文件锁语义；改动局部、可逐项回归；与现有接口兼容（见 5.4.3）。
+- **方案 2（后续优化/备选）：独立只读连接或只读快照**
+  - 写连接仍单写者；归档/历史/旧 API 使用独立只读 DuckDB 连接或快照；
+  - 前置：核实 DuckDB.NET 1.3.0 对同一文件的多连接并发读写、事务隔离、Windows 文件锁与 CHECKPOINT 交互（验证清单见 5.7）；需要 ADR 与并发正确性测试，Phase 1 不默认启用。
+- **方案 3（备选）：归档独立进程/只读副本**
+  - 已有会话后 `lake-cli archive-live` 独立进程；Worker 内部 00:30 归档可进一步评估改为独立任务进程/只读副本；
+  - 需处理 DuckDB 单写者约束、调度、冲突与失败恢复，复杂度高，留作方案 1 压测不达标时评估。
+
+**设计确定**：Phase 1 实施方案 1（分页短锁 + 健康循环去阻塞 + 归档独立后台任务 + 缓存 checkpoint）；方案 2/3 仅作为后续备选，若并发压测不达标且 DuckDB.NET 语义验证通过再评审。涉及 DuckDB 访问架构调整按任务书 §14 停止条件先获 G1 实施批准。
+
+#### I.5.4 分页短锁读取设计
+
+##### I.5.4.1 统一分页模式
+
+```text
+读取一页：
+  await _gate.WaitAsync(ct)
+  try:
+     查询下一屏（keyset 游标 + LIMIT pageSize）到内存数组，释放 reader
+  finally: _gate.Release()
+  // 锁外：
+  return page rows（调用方逐条处理 / 产出 / 聚合）
+```
+
+- 禁止在 `yield return` / 调用方处理期间持锁；禁止在持锁期间等待下游 Channel/数据库写入。
+- `pageSize` 配置项建议 `ReadPageSize`（默认 2,000 行，范围 100–10,000）；每页查询带 `CancellationToken` 与可选查询超时。
+- 每页之间自然释放 `_gate` 后重新排队；`SemaphoreSlim` FIFO 语义使等待中的 Raw/Bar 写入可在页间获得锁（实现时验证并加公平性测试；必要时页间 `await Task.Yield()` 让出调度）。
+- 内存上限：每页只保留一页数据；调用方如需全量收集（如归档当前一次性 List），仍需在处理侧控制大小/流式写出（Phase 2 继续优化内存）。
+
+##### I.5.4.2 各接口分页策略
+
+| 接口 | 排序/游标 | 分页键 | 备注 |
+| --- | --- | --- | --- |
+| `ReplayAsync` | `exchange_time, event_sequence, kind_order`（保持现有顺序；加稳定 tiebreaker） | `(exchange_time_utc, event_sequence, kind_order, tiebreaker)` 键集游标 | 现有 D-01 前同一快照按 kind 不同（Trade/Quote/State），键唯一；多档 Depth 同 `(sequence, kind)` 时需 D-01 的 `EventIndex` 或验证可行的稳定 tiebreaker，D-01 前用临时 OFFSET/rowid 兜底并在设计/测试说明；输出行内容/顺序与旧实现完全一致 |
+| `ReadMinuteBarsAsync` | `start_time` | `(start_time > lastStart)` | PK `(instrument_id,start_time)` 唯一 |
+| `ReadDerivedBarsAsync` | `start_time` | `(start_time > lastStart)` | PK `(instrument_id,resolution,start_time)` 唯一（固定 resolution） |
+| `ReadInstrumentsAsync` | `exchange,product,symbol` | 小表，可保持单次查询 | 不加锁长操作 |
+
+- 接口形式（名称示意）：
+  - 新增 store 内部分页核心 `ReadRawPageAsync(..., RawPageCursor? after, int pageSize, CancellationToken)`、`ReadMinuteBarsPageAsync`、`ReadDerivedBarsPageAsync`；
+  - 现有 `ReplayAsync`/`ReadMinuteBarsAsync`/`ReadDerivedBarsAsync` 保持签名，内部改用分页循环：**持锁读一页到数组 → 释放锁 → 逐条 `yield return` → 下一页**。这样旧调用方无需改动即可获得短锁收益；归档/重建可在页间被写入抢占。
+  - 分页查询需与现有过滤条件（instrument/start/end）一致；空页/末页提前结束；重复调用幂等。
+
+##### I.5.4.3 兼容性
+
+- `IRawMarketDataStore` 等接口保持现有成员不变；新增分页方法为内部/新增可选接口（如 `IPagedRawMarketDataStore`）供新代码使用；旧实现/测试 mock 可逐步适配。
+- 输出顺序、去重与内容必须与 Phase 0 基准一致：新增“分页与全量等价”对比测试（小数据逐行比对 + 大数据哈希/计数比对）。
+- 不改变 Raw/Bar 表结构、事件 payload 语义；不迁移历史数据。
+
+#### I.5.5 健康主循环与归档解耦
+
+##### I.5.5.1 健康主循环职责收缩
+
+`MarketDataWorker.ExecuteAsync` 的主循环只保留无阻塞/短操作：
+
+1. 检查 `StopFilePath`；
+2. 读取 Writer 内存指标/失败状态（不再查库）；
+3. 更新指标/健康文件（checkpoint 取 `DuckDbRawMarketDataStore.LastCheckpointSequence` 无锁缓存，仅事务提交成功后更新；初始值在启动 `OpenAsync` 读取）；
+4. 更新新鲜度/订阅状态；
+5. 根据时间条件**投递**后台任务请求（不 `await` 长任务）：归档请求、宇宙刷新请求；
+6. `Task.Delay(HealthIntervalSeconds)`。
+
+- 移除循环中的 `await _store.GetCheckpointAsync`、`ArchiveDayAsync`、`DailyQualityService.BuildAsync`、`RefreshUniverseAsync` 长调用；健康循环内不允许任何可能等待 `_gate` 的调用。
+- 健康文件 `updatedAt` 与 `lastTickAt` 在采集期间保持按间隔更新（测试验证）。
+
+##### I.5.5.2 归档后台任务设计
+
+引入独立的归档协调器/后台任务（同进程内单飞任务即可，具体命名实现时定；不新增外部进程）：
+
+```text
+ArchiveState: Idle → Running → Succeeded / Failed / Cancelled
+触发：健康循环按 ArchiveSchedule/归档游标决定 nextDay，投递 ArchiveRequest（非阻塞）
+执行：
+  - 单飞：已有 Running 时拒绝/排队重复请求
+  - 分页读取 Raw/分钟线/派生线；写内部 ParquetArchive（Phase 2 完善文件/Catalog 状态机）
+  - 成功后调用 DailyQualityService（同样分页读取）→ 写游标（仅成功且校验通过后）
+  - 记录 stage 耗时（raw read/parquet write/bars/quality/verify）、分区数/行数、内存峰值（可采样工作集）
+失败处理：
+  - 捕获异常 → 状态 Failed，记录错误/堆栈、指标/日志、健康 degradedReasons 增加 archiveFailed
+  - 不抛出到健康主循环，不终止采集；游标不推进；等待下一周期/人工处理
+取消与停止：
+  - 链接 stoppingToken；Worker 停止时先取消归档任务并等待有限时间（如 ≤ ShutdownTimeout/2），
+    再停止控制器、排空 Bar/Raw；归档中断的清理由 Phase 2 文件/Catalog 状态机完善
+```
+
+- 归档任务与实时采集共享 `DuckDbRawMarketDataStore`，必须使用分页短锁读取，不能在读全量合约期间持锁。
+- 归档游标（`archive-state.txt`）：只在 `Succeeded` 后写入；`partitionCount == 0` 的非周末日期不再静默推进，改为记录警告/健康降级并等待人工确认/下一周期重试（设计行为在 Phase 1 先修正，完整归档一致性由 MD-04 处理）。
+- 归档任务状态/耗时/结果暴露到健康文件/指标/日志；`worker.json` 增加非破坏性字段（如 `archiveState`、`archiveLastResult`），旧客户端忽略未知字段。
+
+##### I.5.5.3 宇宙刷新与恢复
+
+- `RefreshUniverseAsync`（TD 发现、订阅变更、`PersistInstrumentCatalogAsync`）从健康循环移出，作为独立后台单飞任务，按 `UniverseRefreshMinutes` 触发；失败只记录日志/降级，不阻塞健康循环；与 `ApplySubscriptionsAsync` 的会话锁竞争需保留超时/取消。
+- 启动恢复仍在 Raw Writer 启动前执行（不占用实时写入路径），但使用分页读取并记录各阶段耗时/内存；不阻塞后续优化。
+
+#### I.5.6 派生重建、旧 API 与配置
+
+- **`LiveDerivedRebuild`**：`WorkerOptions`/`appsettings.json` 默认改为 `false`；实时 `MinuteBarWriter` 只 UPSERT 分钟线；派生线重建改为收盘后/会话外按需命令或显式 `true` 开启；启动日志记录 `LiveDerivedRebuild` 实际生效值（不含凭据）。
+- **旧 `/api/bars`**：
+  - `InProcessMarketDataConsumer.GetBarsAsync` 继续通过分页读取（短锁）；
+  - 增加独立的 `SemaphoreSlim MaxConcurrentLegacyReads`（建议默认 2）与查询超时 `LegacyQueryTimeoutSeconds`（建议 5–10s，与现有 API 超时策略对齐）；超时取消数据库读取并返回合适 HTTP 错误，记录计数/日志；
+  - 长期引导客户端使用 `/api/v1/bars`（独立数据湖连接）；Phase 1 不删除旧端点。
+- **`/api/v1/*`**：保持独立 DuckDB 内存连接；沿用 `QueryTimeoutSeconds`/范围限制；Phase 1 混合负载压测评估 CPU/内存/IO 影响，不在 Phase 1 拆分进程。
+- **配置项摘要（建议）**：`ReadPageSize=2000`、`LegacyMaxConcurrentReads=2`、`LegacyQueryTimeoutSeconds=10`、`LiveDerivedRebuild=false`、`SnapshotGapTimeoutMilliseconds=5000`（MD-02）、`MaxReorderSnapshots`；全部写入启动日志摘要（无凭据）。
+
+#### I.5.7 DuckDB.NET 1.3.0 语义验证清单（方案 2 前置）
+
+若评估方案 2/独立只读连接/快照，必须先验证并记录（可用临时数据库实验，不改生产库）：
+1. `DuckDBConnection` 是否线程安全；单连接并发命令行为；当前代码通过 `_gate` 串行化是否足够；
+2. 同一 DuckDB 文件同时打开读连接与写连接的行为（Windows 文件锁、`Open` 失败模式、`CHECKPOINT`/WAL 交互）；
+3. 读写并发时事务隔离级别与可见性（读连接是否看到未提交写；快照一致性）；
+4. 崩溃/强杀后事务提交/回滚语义与 checkpoint 一致性；
+5. 连接/事务泄漏、取消查询后的连接状态；
+6. 与现有 `DuckDB.NET.Data.Full 1.3.0` 版本对应性及升级策略。
+结论记录到设计/ADR；未验证前不启用多连接并发写读。
+
+#### I.5.8 并发测试与验收（MD-01）
+
+| 测试 | 内容 | 验收 |
+| --- | --- | --- |
+| M1-T1 分页等价 | 临时库写入多合约/多日 Raw 与分钟/派生线；比较分页读 vs 旧全量读行内容/顺序/数量（含页边界、空页、取消） | 完全一致；无漏行/重复；`yield` 期间不再持锁（可用并发探测/测试钩子验证） |
+| M1-T2 写不阻塞 | 模拟慢速消费 Replay/Read（页间暂停）+ 并发 `WriteRawBatchAsync`/`UpsertMinuteBarsAsync` | 写操作在合理时间内完成（目标：不等待整个读任务；等待时间≤单页查询耗时+调度）；Raw 队列不持续增长 |
+| M1-T3 健康循环 | 模拟归档/恢复运行期间 Worker 健康循环 | `health/worker.json` 按 `HealthIntervalSeconds` 更新（建议 ≤ 2×间隔）；Stop 文件及时响应 |
+| M1-T4 归档失败隔离 | 注入归档异常（写失败/读失败/取消） | 采集继续；健康 `archiveFailed`；游标不推进；日志/指标记录 |
+| M1-T5 归档状态与游标 | 归档成功/失败/空数据/重复触发 | 单飞；状态正确；成功并校验通过才写游标；非周末空数据不静默推进 |
+| M1-T6 派生重建默认 | 默认配置启动；显式开启/关闭 | 默认 `LiveDerivedRebuild=false` 且启动日志可见；按需重建结果正确 |
+| M1-T7 旧 API 保护 | 并发调用旧 `/api/bars` 超限/超时 | 并发受限；超时返回错误且不阻塞采集写入；分页读取不长时间持锁 |
+| M1-T8 混合负载 | 临时库+模拟全市场规模（合成/缩比）同时：Raw 写入、分页归档、旧 API 查询、Push | Raw 队列峰值 ≤ 50% 容量（建议阈值）、dropped=0；写入延迟不超基线×2（建议）；健康/停止指标达标 |
+| M1-T9 兼容回归 | 现有 252 个测试、API/CLI/归档/恢复测试 | 全部通过；无数据格式变化 |
+
+#### I.5.9 实施切片与回滚
+
+| 切片 | 内容 | 依赖 |
+| --- | --- | --- |
+| M1-S1 | 最小观测：`_gate` 等待/持有时长、缓存 LastCheckpoint、健康循环耗时；测试钩子 | 可与 MD-03 S1 合并 |
+| M1-S2 | 分页短锁读取（Replay/ReadMinuteBars/ReadDerivedBars）+ 等价性/取消测试 | 无（不改 schema） |
+| M1-S3 | 健康主循环去阻塞：缓存 checkpoint、移除长 await；宇宙刷新后台化 | M1-S1 |
+| M1-S4 | 归档后台任务/协调器、状态/健康/指标/游标规则、停止顺序 | M1-S2/S3；需与 MD-04 衔接 |
+| M1-S5 | `LiveDerivedRebuild` 默认关闭、旧 `/api/bars` 并发/超时保护；混合负载压测与报告 | M1-S2/S4；MD-03 联合压测 |
+
+**回滚**：不改变数据库表结构；新增接口/后台任务可用配置开关回退到旧行为（保留旧存档/发布目录）；发布前备份并遵循执行计划 §7；若出现数据不一致立即停用新归档/分页开关并回滚版本，不触碰历史数据。
+
+---
+
+### I.6 MD-03 队列溢出与背压治理设计
+
+#### I.6.1 问题与目标
+
+**现状问题（Phase 0）**
+- `FtdcMdSession._ticks`：容量 100,000，配置 `FullMode.Wait` 但 CTP 回调使用 `TryWrite`（`:619-626`），满时静默 `_dropped++`；`GetMetrics()` 未被 Worker 使用；无指标/健康/日志。
+- `RawMarketDataWriter._queue`：`DropWrite`（`:55`），满时 `_dropped++` 且 `TryWrite=false` → `WorkerEventRouter.Route` 抛 `IOException`（`:33-37`）→ 冒泡到 `ReconnectController` 触发整分片重连；Worker 健康循环看到 `Dropped != 0` 后 `QueueDropped` 并抛异常退出（`MarketDataWorker.cs:518-524`）。
+- `MinuteBarWriter._queue`：`DropWrite`（`:58-82`）→ 同样抛异常/重连/退出。
+- `MarketEventHub.Publish`（`MarketEventHub.cs:58-61`）满即 `_dropped++`，`WorkerEventRouter.DroppedConsumerEvents` 未被健康/指标使用。
+- 单个合约聚合异常（如乱序/未知合约）也会抛出并触发整分片重连（`WorkerEventRouter.cs:40-46`、`MinuteBarAggregator.cs:226`）。
+- Push 服务已有 `PushDropped` 和慢会话断开逻辑，但 Hub 层丢弃与慢客户端影响没有统一可观测口径。
+
+**目标**
+1. CTP 回调线程永不阻塞（只做快照构造 + `TryWrite`）。
+2. 每个关键 Channel 有明确容量、满队列策略、背压或受控丢弃、计数、日志、健康降级和完整性标记（`DataGap`）。
+3. 任何队列溢出/丢弃均不得静默；不得把单条事件/单个合约异常放大为整分片重连或 Worker 退出（持久化失败按 MD-02 显式故障策略处理）。
+4. 展示/推送路径允许合并/丢弃，但可观测、与持久化路径隔离，不反压原始采集。
+
+#### I.6.2 Channel 策略清单（Phase 1 目标）
+
+| Channel | 容量/模式（现状） | 目标策略 | 满时行为 | 观测/健康 |
+| --- | --- | --- | --- | --- |
+| `FtdcMdSession._ticks` | 100,000 / Wait+TryWrite | 保持非阻塞 `TryWrite`；容量 `CtpMdQueueCapacity` 可配置（默认 100,000）；语义明确为受控丢弃 | `TryWrite` 失败 → `ctpDropped++`（按 shard）、限频 WARN 日志、标记该 shard 数据完整性降级；不阻塞回调 | `marketdata.ctp.ticks.received/queued/dropped`、`ctp.queue.depth/peak`（分 shard）；健康 `degradedReasons: ctpDropped` |
+| `RawMarketDataWriter._queue`（改为快照组，见 MD-02） | 100,000 / DropWrite | **首选背压**：`FullMode.Wait` + 分片读循环异步 `WriteSnapshotAsync`（快照组原子入队）；背压向上传递到 `_ticks`（由 CTP 队列丢弃并计数）；若 G1 不接受异步路由，则退化为受控丢弃 + 缺口记录 + 健康降级（不抛异常重连） | 背压等待（记录等待时长、`rawQueueHigh` 健康降级）；仅 Writer 失败/取消失败时显式错误 + 缺口（`RawQueueDropped`）；不静默丢 | Raw 队列事件数/快照数 depth/peak、入队/丢弃、等待时长、批次提交/失败；健康 `rawQueueHigh`/`rawQueueDropped`/`persistenceFailed` |
+| `MinuteBarWriter._queue` | 10,000 / DropWrite | 受控丢弃（K 线可由 Raw 重建），**不抛异常、不触发分片重连**；容量 `BarQueueCapacity`；如能快速落盘可背压但不得阻塞 Raw | `bardropped++`、标记 bar 缺口/待重建、限频日志、健康降级 | `marketdata.bars.dropped`、`bars.queue.depth/peak`、健康 `barQueueHigh`/`barsDropped` |
+| `MarketEventHub` 每订阅者 | 10,000 / Wait+TryWrite | 展示路径：允许合并/受控丢弃；单订阅者独立有界；慢订阅者长时间满则断开其会话（由 Push 管理） | `hubDropped++`（按订阅者/原因）、日志；不阻塞采集 | `marketdata.hub.dropped`、订阅者队列深度/丢弃；不因展示丢弃将采集健康置为失败，但监控/告警可见 |
+| `MarketPushSession.Outbound` / `Raw` | 16 批 / 2000 条 | 保持现有慢客户端断开/溢出机制；完善计数/日志；`Raw` 模式溢出移除会话，`Latest` 模式 `PushDropped++` | 会话失败/断开，客户端重订阅；绝不影响 Raw/Bar | `PushDropped`（已有）、断开原因日志 |
+| `CtpEventPipeline`（per subscription） | 10,000 / DropWrite（仅测试） | 非生产路径；标注/清理，不纳入 Phase 1 | 不适用 | 不适用 |
+| `RawWriter` reorder buffer（MD-02） | 新增有界 | `MaxReorderSnapshots` 限制乱序窗口；超过按背压/受控丢弃+健康降级策略处理 | 不静默丢；触发 `rawReorderHigh`/背压 | `raw.reorder.depth` |
+
+#### I.6.3 CTP `_ticks` 队列设计与指标接入
+
+- **回调路径保持轻量**：`FtdcMdSession.HandleReturn` 只在回调线程构造 `CtpTickSnapshot`（含 1–5 档）、`Interlocked` 计数、`TryWrite` 到 `_ticks`；禁止新增锁等待、数据库/日志 IO（日志仅限受控/或由健康循环汇总后输出）。
+- **容量配置**：新增 `CtpMdQueueCapacity`（默认 100,000；可经 `WorkerOptions`/`CtpMarketDataSession` 构造参数传入 `FtdcMdSession`）；启动日志打印容量摘要。
+- **丢弃可见化**：
+  - `FtdcMdSession` 维护 `received/queued/dropped/queueDepth/peakDepth/lastDroppedAt`，提供结构化 `GetMetrics()`；
+  - Worker 通过会话工厂/ReconnectController 暴露的 metrics 访问器或回调在健康循环（5s）读取并更新 OTel 指标；也可在丢弃时通过线程安全回调累加 shard 级指标（无阻塞）；
+  - 丢弃日志限频（例如每 shard 每 10s 至多一条 WARN，含 dropped 累计、queueDepth、容量、最后收到时间），避免日志风暴；
+  - 健康：`degradedReasons` 增加 `ctpDropped`（含 `ctpDroppedCount` 字段或在健康 JSON 展示计数），从首次丢弃后持续降级直到会话/人工重置；`healthy` 判定的口径与执行计划 §4.1 对齐（数据丢失必须显式失败/降级，不能 PASS）。
+  - 缺口：记录 `DataGap`（`stage=Ingest`, `reason=CtpQueueFull`, `instrument` 可空/最近收到快照的合约、`detected_at`、`details={shard, droppedCount, queueCapacity}`）；可在丢弃发生时写入线程安全内存队列，由持久化路径/健康循环批量落 `market_data_gaps`（无序列号；不阻塞回调）。
+- **CTP 队列模式**：明确文档/配置为 DropWrite（丢弃并计数），与 `FullMode.Wait` 名不副实问题一并修正（或保留构造参数但注释验证 TryWrite 非阻塞事实；建议显式 `DropWrite` 并注释，行为不变）。
+
+#### I.6.4 Raw 队列背压设计（与 MD-02 协同）
+
+**推荐方案：快照组 + 异步背压**
+- MD-02 将 Raw 队列元素改为 `NormalizedSnapshot`（整快照原子）；`RawMarketDataWriter` 改为 `ValueTask<bool> WriteSnapshotAsync(snapshot, ct)`：
+  - Channel `FullMode.Wait`；`WriteAsync` 当队列满时异步等待（不阻塞线程；等待发生在分片异步读循环中，不在 CTP 回调线程）；
+  - 等待时长/等待次数作为指标（`raw.backpressure.wait.seconds`, `raw.backpressure.count`），等待持续超过阈值时健康 `degradedReasons` 增加 `rawQueueHigh`（持续暴露而不只是 5s 采样）；
+  - 队列容量按事件数 `RawQueueCapacity`（默认 100k）通过 `_pendingEvents` 计数控制，快照入库前检查空间，保证不超过容量；`WriteAsync` 等待空间可用；
+  - Writer 失败（数据库异常）时：`RawMarketDataWriter` 标记 failure/completes；正在等待的写请求返回 false/异常（由 Router 记录缺口并进入健康故障）；不静默丢弃；
+  - 背压传递：Raw 队列满 → 分片读循环等待 → 不再读 `_ticks` → `_ticks` 满后由 CTP 回调 TryWrite 丢弃并计数/降级（`ctpDropped`）；这是有界且可观测的背压链，内存不会无限增长。
+- **故障降级/回退策略（回退配置，不作为正常路径）**：
+  - 保持非阻塞 `TryWriteSnapshot`（或现有 TryWrite）但队列满时**不抛异常触发重连**；记录 `RawQueueDropped` 缺口（快照 Sequence）、`RawDropped++`、健康 `rawQueueDropped`、限频日志；随后由 MD-02 缺口机制推进 checkpoint（保证不静默、不丢账）。作为备选允许，但背压优先。
+- **批量与 DB 提交慢**：Raw Writer 每次 `WriteRawBatchAsync` 批量（当前 BatchSize=2000）事务；背压设计确保慢提交自然向上游传递而非丢弃。队列峰值/depth 指标持续观测，验收目标见执行计划 §4.2。
+
+#### I.6.5 Bar 队列、Hub 与 Push 治理
+
+- **Bar 队列**：`MinuteBarWriter.TryWrite` 失败（满）时不再抛异常/重连；记录 `BarsDropped++`、标记受影响 `(instrument, minute)` 或 bar gap（可由 Raw 重建）、限频日志/指标、健康 `barsDropped`；后续通过重建/恢复补齐（Phase 2 完善校验）。`WorkerEventRouter.WriteBar` 不再抛 IOException；聚合失败也不得触发分片重连。
+- **Hub**：为每个订阅者统计入队/丢弃/队列深度；`MarketEventHub.Publish` 返回状态或提供指标计数；慢订阅者超出容量时丢弃并累计 `hub.dropped`，持续饱和时由 `MarketPushService` 按现有策略断开慢会话（Raw 模式断开，Latest 合并）；展示丢弃不影响原始采集数据完整性，但必须有告警/指标。
+- **Push**：保持 Outbound 有界 16 批、Raw 队列 2000 条上限与慢会话断开；完善日志原因/指标；`PushDropped` 与 `hub.dropped` 分别报告（执行计划验收要求区分原始行情丢弃与展示端丢弃）。
+
+#### I.6.6 错误隔离与 Router 调整
+
+- `WorkerEventRouter` 拆分为：
+  1. **持久化路径**：快照组入队/等待（MD-02/MD-03），失败按缺口/健康处理；
+  2. **展示/聚合路径**：逐事件 `try/catch` 包裹 Hub 发布与聚合调用；异常记录 `router.errors`/`aggregation.errors`（含 instrument/sequence/kind/异常类型），限频日志，健康 `aggregationErrors` 降级；**不向上抛出到 ReconnectController**；
+  3. 单个合约反复异常时可在 Router/聚合器内隔离该合约（跳过聚合/标记 degraded），不影响其他合约；具体隔离策略（计数阈值/恢复）可在 MD-03 实现中配置。
+- `ReconnectController` 的异常捕获仅用于连接/协议/归一化连续拒绝等会话级错误，不再因下游队列满或聚合异常重连。
+- 分片读循环改为异步背压等待时需确保取消（stop/reconnect）能立即打断等待（链接 stopping/reconnect token）。
+
+#### I.6.7 配置、指标、健康与日志（MD-03）
+
+**新增/调整配置（设计默认值）**
+
+| 配置 | 建议默认 | 说明 |
+| --- | --- | --- |
+| `CtpMdQueueCapacity` | `100000` | CTP `_ticks` 队列容量 |
+| `RawQueueCapacity` | `100000`（事件数） | Raw 快照组队列容量 |
+| `BarQueueCapacity` | `10000` | 分钟线队列容量 |
+| `MaxReorderSnapshots` | `20000`（待压测） | MD-02 乱序窗口 |
+| `RawBackpressureWaitWarnMilliseconds` | `1000`（建议） | 等待超阈值触发 `rawQueueHigh` 健康降级/告警 |
+| `LegacyMaxConcurrentReads` / `LegacyQueryTimeoutSeconds` | `2` / `10` | 旧 `/api/bars` 保护（MD-01） |
+| `MaxHubSubscriberQueue` | 现有 `MarketEventHub` capacity 10,000 可配置化 | 单订阅者队列上限 |
+
+**指标**
+- 接入：`marketdata.ctp.ticks.received`、`ctp.ticks.queued`、`ctp.ticks.dropped`（按 shard）、`ctp.queue.depth`、`ctp.queue.peak`、`ctp.ticks.rejected`（已有，按 shard）；
+- 队列：`raw.queue.depth`（事件/快照）、`raw.queue.peak`、`raw.backpressure.wait.seconds`、`raw.snapshots.dropped`、`raw.reorder.depth`；`bars.queue.depth/peak`、`bars.dropped`；
+- 路由/聚合：`router.errors`、`aggregation.errors`、`aggregation.duration`（可选）；
+- Hub/Push：`hub.dropped`（按订阅者/原因）、`push.dropped`（已有扩展）、`push.connections`（已有）；
+- 健康 JSON 字段：`degradedReasons` 增加 `ctpDropped`、`rawQueueHigh`、`rawQueueDropped`、`barQueueHigh`、`barsDropped`、`aggregationErrors`；可增加 `ctpDroppedTotal`、`rawQueueDepth/Peak`、`barQueueDepth/Peak`、`hubDroppedTotal`（字段向后兼容）。
+
+**日志**（限频、结构化）
+- 丢弃/溢出/背压事件包含：timestamp、level、component、shard、instrumentId（可得时）、sequence（可得时）、reason、queueDepth、capacity、droppedDelta/Total、duration；不记录凭据/账户敏感信息。
+
+#### I.6.8 测试与故障注入（MD-03）
+
+| 用例 | 注入/场景 | 验收 |
+| --- | --- | --- |
+| M3-T1 CTP 队列满 | 回调写入速度远大于消费/暂停消费，容量设为小值 | 回调不阻塞（延迟稳定）；`ctpDropped` 精确计数；限频日志；健康 `ctpDropped`；缺口记录 |
+| M3-T2 Raw 队列满（背压） | 模拟慢 DB/容量 1；持续产生快照 | 写请求异步等待不占线程；背压传递到 `_ticks` 并计数；无 `RawQueueDropped`（或按回退策略精确计数+缺口）；健康 `rawQueueHigh`；恢复后自动继续 |
+| M3-T3 Raw Writer 失败 | 注入 DB 写入异常/关闭 store | 等待者被唤醒并报错；缺口/健康 `persistenceFailed`；不静默；不无限挂起 |
+| M3-T4 Bar 队列满 | 阻塞/缓慢 Bar Writer，容量 1 | `BarsDropped` 计数、健康降级、不触发分片重连；采集继续；后续可从 Raw 重建 |
+| M3-T5 Hub 慢订阅者 | 不消费/慢消费订阅者，容量 1 | `hub.dropped` 计数；采集/写入不受影响；Push 断开/重订阅策略工作 |
+| M3-T6 聚合异常隔离 | 注入单合约乱序/未知/非法事件 | 只记录并隔离该事件/合约；其他合约继续；分片不重连；`aggregationErrors` 可见 |
+| M3-T7 停止与排空 | 队列非空时停止/取消等待 | 等待被及时取消，Worker 在 ShutdownTimeout 内排空/退出；记录丢弃/未完成 |
+| M3-T8 指标/证据一致性 | 采集证据/摘要读取新指标 | 零值与缺失可区分；session-report 记录丢弃/降级原因；健康与日志一致 |
+| M3-T9 高负载 | 8 分片合成流量 + 慢 DB/归档并发 | 符合执行计划 §4.2 阈值：无静默丢弃、队列峰值有界、回调不阻塞、健康降级准确 |
+
+#### I.6.9 实施切片与依赖（MD-03）
+
+| 切片 | 内容 | 依赖 |
+| --- | --- | --- |
+| M3-S1 | 观测基线：CTP 会话 metrics 接入、队列 depth/peak、Hub dropped、背压等待指标；不改行为 | A-01 |
+| M3-S2 | CTP 队列容量配置、丢弃计数/限频日志/健康/DataGap | M3-S1 |
+| M3-S3 | Raw 队列快照组异步背压（已确定：默认异步背压；受控丢弃作为故障降级配置）+ Router 错误隔离 | MD-02 快照组（M2-S1/S2） |
+| M3-S4 | Bar 受控丢弃/重建标记、Hub/Push 慢订阅者治理与指标 | M3-S1 |
+| M3-S5 | 故障注入 M3-T1～T9、与 MD-01/MD-02 联合高负载验证、整改报告 | M3-S2/S3/S4、MD-01 |
+
+**回滚**：各策略由配置开关控制；不改变存储格式；回滚到旧版本时按执行计划 §7 恢复发布目录与配置；测试使用临时数据库/隔离环境，不影响在线采集与历史数据。
+
+### I.7 D-01 多档 Depth 唯一键（独立审批项）
+
+- 当前 CTP 归一化器在 2–5 档非零时每档生成 `DepthEvent`，同一快照共享 `(Sequence, Kind=Depth)`；Raw PK 与重建去重会冲突/丢档（Phase 0 D-01）。
+- 建议方案 A：使用 MD-02 已引入的 `EventIndex`（或按 Side/Level 映射的 `SubIndex`，Trade/Quote/State=0，Depth Bid2..5→1..4、Ask2..5→5..8）作为事件级子键，同步更新 Raw PK、SQL 查询排序、`MinuteBarRebuilder` 去重、Parquet Raw 归档排序、`LiveTickArchiver` 快照聚合与相关测试；Schema 版本递增并提供兼容读取/写入策略。禁止直接修改现有历史表/文件；需在评审中明确 DuckDB 表迁移/兼容方案与回滚演练。
+- 在方案批准前：Phase 1 可实现防护性检查——若归一化产生同 `(Sequence, Kind)` 多事件，记录明确告警/失败状态，避免未来静默写入失败；Phase 1 默认仅落防护检查，D-01 Raw 主键方案需单独审批后再实施。
+- 验收：临时 DuckDB 写入 8 档 Depth、Raw 重放、重建、归档、API 查询全部保留且唯一；现有无 Depth 历史/实时数据不受影响。
+
+---
+
+### I.8 兼容性、发布与回滚
+
+- **数据库兼容**：Phase 1 仅对现有表做向后兼容变更（如新增表/列/索引）；不得删除/重写历史表；任何 Schema 变更记录在 `SchemaVersion` 并通过旧版本读取测试；不执行自动数据迁移，需人工批准后再做。
+- **配置兼容**：新增开关/阈值默认值采用安全值（如 `LiveDerivedRebuild=false`、背压/丢弃策略默认受控且可观测）；旧配置文件必须仍可启动并记录生效配置摘要（无凭据）。
+- **发布顺序**：先在隔离环境/临时库验证 → 代码评审与测试 → 收盘后发布备份版本 → 首个交易日观察（日盘+夜盘）→ 确认后继续；不得在采集会话中重启 Worker。
+- **回滚**：每项整改项可独立回退；涉及数据写入语义的改动需说明回滚时对 checkpoint/未完成快照的处理；保留上一版本 publish 与配置；回滚后验证采集正常、历史数据可读。
+
+---
+
+### I.9 实施拆分与测试矩阵（获批后）
+
+| 阶段 | 范围 | 主要测试 |
+| --- | --- | --- |
+| Phase 1 前置 | A-01 最小指标/日志；A-02 质量门禁修复与验证；失败复现测试（临时库/测试代码） | 指标可见性与零值/缺失区分；门禁判定单测；Replay 阻塞/队列满/checkpoint 拆分/Depth 冲突复现 |
+| MD-01 | 分页短锁读取；归档移出健康循环；健康循环读缓存 checkpoint；`LiveDerivedRebuild=false` 默认；旧 `/api/bars` 超时/并发保护 | 并发压力/健康响应/停止响应；回归/兼容性 |
+| MD-02 | 快照完整性、连续 checkpoint、失败与重启恢复、DataGap 最小契约 | 提交失败/强杀/拆分批次/多分片交错；现有测试回归 |
+| MD-03 | Channel 策略、CTP 丢弃指标与健康、背压/受控丢弃、错误隔离、Hub 观测 | 队列满/慢消费者/单合约异常故障注入 |
+| D-01 | Phase 1 先落防护检查；Raw 主键/事件键方案单独审批后实施 | 临时库多档 Depth 写入/重建/归档/查询（获批后） |
+| 观察窗口 | 真实交易日验证（日盘+夜盘），执行计划 §4.3 | session-report/quality-report/worker.json/归档校验/日志核对 |
+
+### I.10 设计定稿决策与实施批准边界
+
+#### I.10.1 已确定的设计决策（V1.0）
+
+1. **阶段划分**：按 MD-01 → MD-02 → MD-03 及 M1/M2/M3 切片实施；每项独立提交、独立测试、独立回滚；先补最小埋点与失败复现（Stage 1）。
+2. **MD-01**：
+   - 采用方案 1：分页短锁读取（`ReplayAsync`/`ReadMinuteBarsAsync`/`ReadDerivedBarsAsync` 页间释放 `_gate`）+ 健康主循环去阻塞（内存缓存 checkpoint，不查库）+ 归档独立后台任务（失败不杀采集、游标仅成功推进）+ 合约宇宙刷新后台化；
+   - 默认参数：`ReadPageSize=2000`、`LegacyMaxConcurrentReads=2`、`LegacyQueryTimeoutSeconds=10`、`LiveDerivedRebuild=false`；
+   - 不启用独立只读连接/进程（方案 2/3 仅备选）；DuckDB.NET 1.3.0 语义验证清单作为方案 2 前置。
+3. **MD-02**：
+   - 采用快照组原子入队 + `EventIndex/EventCount` 向后兼容字段 + 有界重排窗口 + 缺口超时 + 连续 checkpoint（事件/缺口/checkpoint 同事务）方案；
+   - 不采用单点序列分配或“已提交集合+显式缺口”（允许乱序提交）方案；
+   - 默认参数：`SnapshotGapTimeoutMilliseconds=5000`、`MaxReorderSnapshots=20000`；
+   - 新增 `market_data_gaps` 表（只新增）；现有 Raw 表主键/列不变；`EventIndex/EventCount` 为 JSON 可选字段，新写入 Raw 记录 `SchemaVersion` 标记为 2，兼容读取旧记录（`EventCount=0` 为 legacy）。
+4. **MD-03**：
+   - CTP `_ticks` 保持非阻塞 `TryWrite`、容量 `CtpMdQueueCapacity=100000`，丢弃计数/限频日志/健康降级/DataGap；显式语义改为 DropWrite；
+   - Raw 队列采用快照组异步背压（推荐并确定为默认路径）；Writer 失败/取消时显式错误并记录缺口，受控丢弃仅作为故障降级/回退配置；
+   - Bar 队列受控丢弃（可由 Raw 重建）、不抛异常/不触发重连；Hub/Push 慢订阅者隔离与指标；Router 单合约异常隔离；
+   - 默认参数：`RawBackpressureWaitWarnMilliseconds=1000`、`MaxReorderSnapshots` 与 MD-02 共用、`MaxHubSubscriberQueue` 可配置化（沿用/明确当前 10,000）。
+5. **D-01**：本设计不修改 Raw 主键/事件键；Phase 1 仅增加多档 Depth 检测/防护检查；Raw 主键与 EventIndex/SubIndex 的最终方案单独审批后实施。
+6. **优先级与范围**：保持 MarketData 采集稳定性与数据质量为最高优先级；Strategy/Trading/Backtest/云端/Web/AI 等后续阶段暂缓。
+
+#### I.10.2 编码/G1 实施批准边界（按任务书 §14）
+
+- MD-01 分页读取与归档后台任务涉及数据库访问架构调整 → 编码前需 G1 实施批准；
+- MD-02 新增 `market_data_gaps` 表、`EventIndex/EventCount` 字段、SchemaVersion 2 与 RawWriter/Store 接口变更涉及持久化/数据模型语义 → 编码前需 G1 实施批准；
+- D-01 涉及 Raw 主键/核心数据模型变更 → 另行单独审批；
+- 线上发布遵循执行计划 §7（先隔离测试、收盘后窗口、备份回滚、首个交易日观察）。
+
+> 本文为 V1.0 设计定稿，不授权直接修改业务代码、数据库、历史数据或生产配置；编码与发布按任务书及执行计划的 G1/G2/G3 审批门执行。
+
+---
+
 ## 文档变更记录
 
 | 版本 | 变更 |
 |---|---|
 | V1.0 | 统一设计基线：整合量化执行引擎、AI 智能平面、云端 7×24 运维，以及 Observability & Diagnostics（统一 ID、Data Lineage、Strategy Execution Trace、Logs、Metrics、Trace、Incident、Web/CLI 诊断、存储、背压、AI 诊断和验收规范）；合并原设计升级稿为附录 F（当前代码基线、数据平台升级、Phase 0–4 实施路线与对齐遗留事项）；合并原交易引擎详细设计为附录 G（交易引擎详细设计：K 线规则、调度顺序、指标、撮合与验收场景）；合并原代码级差距审计为附录 H（差距审计与修复跟踪）；合并原 2026-12-15 总体架构评估中的两项关键风险分析为附录 F.6 |
-| V1.0（2026-12-28 复核） | 按 MarketData 专项整改 Phase 0 审计（`docs/tasks/MarketData_专项整改任务书_V1.0.md`、`docs/reviews/MarketData_Phase0_*.md`）补充 F.1/F.4.1 的可靠性 P0 发现与任务书 Phase 1 对应关系；更新代码基线说明（`main @ 7b50906` 仅文档合并，代码同 `57d7334`）；修订 §81.3 关于现有 EventId/CorrelationId 的失实表述；更新 F.5 遗留事项状态（新增任务书与路线关系项）；按 2026-12-28 人工确认，明确现阶段最高优先级为 MarketData 采集稳定性与数据质量，暂缓策略/交易/回测/云端/客户端/AI 后续阶段 |
+| V1.0（2026-12-28 复核） | 按 MarketData 专项整改 Phase 0 审计（`docs/reviews/MarketData_Phase0_*.md`）补充 F.1/F.4.1 的可靠性 P0 发现与任务书 Phase 1 对应关系；更新代码基线说明（`main @ 7b50906` 仅文档合并，代码同 `57d7334`）；修订 §81.3 关于现有 EventId/CorrelationId 的失实表述；更新 F.5 遗留事项状态（新增任务书与路线关系项）；按 2026-12-28 人工确认，明确现阶段最高优先级为 MarketData 采集稳定性与数据质量，暂缓策略/交易/回测/云端/客户端/AI 后续阶段 |
+| V1.0（2026-12-28 定稿） | 合并原《MarketData 数据生命周期与 Phase 1 可靠性设计（V1.0）》为附录 I；删除独立设计文件并更新全部引用；该设计已于 2026-12-28 确定（MD-01/MD-02/MD-03 实现方案与实施批准边界） |
 
 **文档状态说明**：本文件为设计基线。项目当前实现状态必须通过仓库代码审查、构建测试、集成测试和生产演练分别确认；本文中的接口和 SLO 建议不代表已经实现或已经验证。

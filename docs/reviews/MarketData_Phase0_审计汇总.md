@@ -2,7 +2,7 @@
 
 - 审计日期：2026-12-28
 - 代码基线：`feature/marketdata-reliability-v1`（基于 `main @ 7b50906`；工作区另有尚未提交的 `src/Ops/MarketData/validate/run-marketdata-session.ps1` MD 登录超时统计修复）
-- 任务书：`docs/tasks/MarketData_专项整改任务书_V1.0.md`
+- 任务书与执行计划：`docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（由原 V1.0 任务书与执行计划合并）
 - 执行范围：**仅 Phase 0 审计与基线建立**；未修改业务代码、未修改数据库、未删除/写入历史数据、未进入 Phase 1
 
 ## 1. Phase 0 交付物
@@ -110,7 +110,7 @@
 
 ## 7. 本次审计产生的工作区变更
 
-- 新增 `docs/tasks/MarketData_专项整改任务书_V1.0.md`（从用户提供的任务书复制）
+- 新增 `docs/tasks/MarketData_专项整改任务书_V1.0.md` 与 `MarketData_专项整改执行计划_V1.0.md`（后合并为 `MarketData_专项整改任务书与执行计划_V1.1.md`）
 - 新增 `docs/reviews/` 下 5 份 Phase 0 报告 + 本汇总
 - 既有未提交：`src/Ops/MarketData/validate/run-marketdata-session.ps1`（MD 登录超时统计修复）
 - 未修改任何业务代码/配置/数据库/历史数据；临时并发实验位于 `%TEMP%\md-gate-exp`，不属于仓库产物
@@ -118,7 +118,7 @@
 
 ## 8. 任务书二次核验（2026-12-28）
 
-按 `docs/tasks/MarketData_专项整改任务书_V1.0.md` 逐项复核 Phase 0：
+按 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md`（原任务书 V1.0）逐项复核 Phase 0：
 
 | 任务书要求 | 核验结果 | 证据/差距 |
 | --- | --- | --- |
@@ -132,7 +132,7 @@
 | 风险分级、整改优先级确认 | 已覆盖 | 见 §3 风险登记表、§5 建议优先级；2026-12-28 已人工确认最高优先级为 MarketData 采集稳定性与数据质量（见 §11），具体 Phase 1 设计仍待评审 |
 | §10.3 每阶段交付报告模板 | 需补充 | 见本文件 §9（按模板汇总 Phase 0） |
 | §11 Git 管理：独立分支、分阶段提交、说明目的/影响 | 部分完成 | 已创建 `feature/marketdata-reliability-v1`；报告尚未提交、未推送；建议先提交 Phase 0 文档，脚本修复单独提交 |
-| §12 文档交付清单（最终整改文档） | 待后续 Phase | `MarketData_数据生命周期设计.md`、`MarketData_归档恢复设计.md`、`MarketData_数据质量与监控设计.md`、`MarketData_运维与故障恢复手册.md` 尚未创建，应在 Phase 1/2/3 对应设计前补齐 |
+| §12 文档交付清单（最终整改文档） | 部分完成 | MarketData 数据生命周期与 Phase 1 可靠性设计 V1.0 定稿已合并为 V1.0 设计基线**附录 I**（2026-12-28 确定，覆盖 Phase 1 MD-01/MD-02/MD-03；编码前按任务书 §14 完成 G1 实施批准）；`MarketData_归档恢复设计.md`、`MarketData_数据质量与监控设计.md`、`MarketData_运维与故障恢复手册.md` 尚未创建，应在 Phase 2/3 对应设计前补齐 |
 | §14 停止条件 | 已识别 | MD-01 改变 DuckDB 访问架构、D-01 改变核心数据模型/Raw 存储主键均触发停止条件 1/2/5，进入 Phase 1 前必须提交设计并等待人工批准 |
 | §15 第一阶段启动指令 | 符合 | 只执行 Phase 0；完成即停止，未自行进入 Phase 1 |
 
@@ -143,7 +143,7 @@ Phase: Phase 0 — 现状复核与基线建立
 完成时间: 2026-12-28
 代码基线: feature/marketdata-reliability-v1（基于 main @ 7b50906）+ 工作区未提交运维脚本修复
 修改文件: docs/README.md；src/Ops/MarketData/validate/run-marketdata-session.ps1（Phase 0 前遗留，待单独提交）
-新增文件: docs/tasks/MarketData_专项整改任务书_V1.0.md；docs/reviews/MarketData_Phase0_*.md（5 份审计 + 汇总）
+新增文件: docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md；docs/reviews/MarketData_Phase0_*.md（5 份审计 + 汇总）
 删除文件: 无
 主要问题: R-01 Replay/Read 长期持 DuckDB gate 阻塞写入；R-02 checkpoint 非连续持久化；R-03 CTP/Raw/Bar 队列溢出静默丢弃或触发退出；R-04 多档 Depth 同 sequence/kind 与 Raw PK 冲突（当前 SimNow Depth=0 潜在）；R-05 归档文件/Catalog 非原子；R-06 归档/质量报告阻塞健康主循环且归档游标可能跳过无数据交易日；R-07 实时拒绝迟到行情导致修订不可达；其余 P1/P2 见风险登记表
 实施方案: 本轮只审计、未实施业务修复；Phase 1 计划见 §5 及任务书 MD-01~MD-03，先设计后获批实施
@@ -158,12 +158,12 @@ Phase: Phase 0 — 现状复核与基线建立
 
 ## 10. 下一步执行建议（等待批准）
 
-> 配套执行计划已输出至 `docs/tasks/MarketData_专项整改执行计划_V1.0.md`（含 Stage 0–8、A-01～A-08 补齐项、量化验收阈值、审批门与线上采集变更约束）。
+> 配套执行计划已合并至 `docs/tasks/MarketData_专项整改任务书与执行计划_V1.1.md` 第二部分（含 Stage 0–8、A-01～A-08 补齐项、量化验收阈值、审批门与线上采集变更约束）；第三部分为下一步明确计划。 Phase 1 详细设计见 `docs/architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md` **附录 I**（V1.0 定稿，2026-12-28 确定；编码前需 G1 实施批准）。
 
 1. **先提交/归档 Phase 0 成果**：在 `feature/marketdata-reliability-v1` 提交审计报告与任务书；既有 `run-marketdata-session.ps1` 修复单独提交，避免混合提交。不推送 `main`。
 2. **人工评审**：确认 §6 的 5 个问题（归档主路径、迟到/盘前行情规则、`LiveDerivedRebuild` 策略、分阶段提交方式、Phase 1 优先级），并批准 Phase 1 范围。
 3. **Phase 1 先设计后编码**（任务书 §10.2：识别问题→编写整改设计→等待人工确认→最小修改→测试→兼容性→报告→提交）：
-   - 先写 `docs/architecture/MarketData_数据生命周期设计.md`（覆盖 Accepted/Persisted、checkpoint、队列背压）与 MD-01 并发隔离设计（读路径/归档/健康循环/API 关系）；
+   - 先按 V1.0 设计基线**附录 I**（覆盖 Accepted/Persisted、checkpoint、队列背压、MD-01 并发隔离、D-01 边界）完成设计与评审；
    - MD-01 涉及 DuckDB 访问架构调整、D-01 涉及 Raw 主键/核心数据模型，均触发任务书 §14 停止条件，**必须先获人工批准再改代码**；
    - 按 MD-01 → MD-02 → MD-03 顺序，每个整改项独立提交、独立测试/回滚方案；先补真实规模并发压测与故障注入用例，再实施最小修复；
    - 每项完成输出 §10.3 模板整改报告；Phase 1 完成后等待确认再进入 Phase 2（MD-04/MD-05/MD-06）。

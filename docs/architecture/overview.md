@@ -125,7 +125,7 @@ SignalR（`Depth=1/5`）。Worker 进程内托管 API，避免两个进程同时
 **当前阶段优先级（2026-12-28）**：最高优先级是保证 MarketData 实时采集稳定性与数据质量；
 先完成 MarketData 专项整改 Phase 0 评审与 Phase 1（MD-01/MD-02/MD-03 及质量门禁、可观测性）修复，
 其余模块后续阶段暂缓。详见 [V1.0 设计基线附录 F](TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
-与 [Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md)。
+、[Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md) 与 [V1.0 设计基线附录 I（MarketData 数据生命周期与 Phase 1 可靠性设计）](TradingStudio_Quant_Execution_Engine_V1.0_Design.md)。
 
 ## 质量门禁
 

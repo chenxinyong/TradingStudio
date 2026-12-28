@@ -4,6 +4,8 @@ TradingStudio 的独立行情数据模块。LEAN 和 CTP 特定类型不进入�
 
 > 以下命令默认在仓库根目录执行。
 
+> MarketData 专项整改背景、Phase 0 审计与 Phase 1 设计见 [专项整改任务书与执行计划 V1.1](../tasks/MarketData_专项整改任务书与执行计划_V1.1.md)、[Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md) 与 [V1.0 设计基线附录 I：MarketData 数据生命周期与 Phase 1 可靠性设计](../architecture/TradingStudio_Quant_Execution_Engine_V1.0_Design.md)。
+
 ## 采集稳定性约定
 
 - `WorkerHealth.IsHealthy` 同时要求：分片连接、无持久化失败、无丢弃、订阅确认完整；交易时段内还要求最后事件接收时间未超过 `StaleTickGraceSeconds`（默认 120 秒），且分钟线从**结束时间**（开始时间 + 1 分钟）起未超过 `BarStaleGraceSeconds`（默认 120 秒），避免整分钟边界瞬时误报 `staleBar`。
@@ -47,7 +49,7 @@ dotnet run --project src\Server\Tooling\MarketData\TradingStudio.MarketData.Lake
 
 说明：
 
-- 当前实时归档仅合并现有 CTP 标准化事件中的 L1 Quote 和 Trade/State 字段，2–5 档为空，且 `Open/High/Low/PrevClose/Settlement/AveragePrice` 尚未采集；金数源历史 CSV 的 2–5 档列实测也全为 0，实际同样只有 L1。字段约定、合约身份（`InstrumentId` 不依赖实际到期日）、空值规则与质量位定义见 [统一 Tick 数据契约](tick-contract.md)；统一使用现状、缺口与改进步骤见 [Tick 数据湖统一与 2020–2026 回补：验证报告与改进计划](plans/TICK_LAKE_UNIFICATION_PLAN.md)。
+- 代码已支持采集买卖 1–5 档（CTP 归一化器对 2–5 档非零档位生成 Depth 事件，SignalR 支持 Depth=1/5）；2026-12-28 验证会话中 SimNow 报文 2–5 档实测为 0，实时归档实际仅有 L1 Quote 和 Trade/State 字段；`Open/High/Low/PrevClose/Settlement/AveragePrice` 尚未采集；金数源历史 CSV 的 2–5 档列实测也全为 0，实际同样只有 L1。字段约定、合约身份（`InstrumentId` 不依赖实际到期日）、空值规则与质量位定义见 [统一 Tick 数据契约](tick-contract.md)；统一使用现状、缺口与改进步骤见 [Tick 数据湖统一与 2020–2026 回补：验证报告与改进计划](plans/TICK_LAKE_UNIFICATION_PLAN.md)。
 - `catalog/coverage.json` 记录每个 `source/exchange/trading_day` 的 Parquet 路径、行数、大小、SHA256、合约数和时间范围；清单读改写通过 `catalog/coverage.json.lock` 跨进程互斥（60 秒超时），临时文件带进程与随机后缀并原子重命名。
 - 每日夜盘/日盘自动采集由 `src/Ops/MarketData/schedule/register-scheduled-tasks.ps1` 注册的 `MarketData-Daily-Night`、`MarketData-Daily-Day` 计划任务驱动，规则与运维说明见 [schedule/README.md](../../src/Ops/MarketData/schedule/README.md)。
 - 同一 `source/exchange/trading_day` 重复写入时按 `(InstrumentId, ExchangeTimeUtc, Sequence)` 去重合并，不覆盖已有分区；因此夜盘和日盘两个实时会话可安全写入同一交易日。
