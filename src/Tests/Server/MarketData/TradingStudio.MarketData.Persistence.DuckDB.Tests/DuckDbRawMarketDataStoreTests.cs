@@ -904,6 +904,114 @@ public sealed class DuckDbRawMarketDataStoreTests
         Assert.That(caught!.Message, Does.Contain("PRIMARY KEY"));
     }
 
+    [Test]
+    public async Task RawWriterPersistsCompleteSnapshotsAndRecordsMissingGap()
+    {
+        // MD-02：完整快照组原子持久化；缺失序号在缺口超时后记录缺口并推进连续 checkpoint。
+        var path = Path.Combine(_directory, "snapshot-gap.duckdb");
+        await using (var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test"))
+        await using (var writer = new RawMarketDataWriter(
+            store,
+            "ctp-test",
+            queueCapacity: 20,
+            batchSize: 2,
+            flushInterval: TimeSpan.FromMilliseconds(50),
+            snapshotGapTimeout: TimeSpan.FromMilliseconds(150)))
+        {
+            Assert.That(writer.TryWrite(SnapshotRecord(1, 0, 2).Event), Is.True);
+            Assert.That(writer.TryWrite(SnapshotRecord(1, 1, 2).Event), Is.True);
+            Assert.That(writer.TryWrite(SnapshotRecord(3, 0, 2).Event), Is.True);
+            Assert.That(writer.TryWrite(SnapshotRecord(3, 1, 2).Event), Is.True);
+            await Task.Delay(300);
+        }
+
+        await using var reopened = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await reopened.OpenAsync(CancellationToken.None);
+        Assert.That(
+            await reopened.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(3));
+        var replayed = new List<RawMarketDataRecord>();
+        await foreach (var record in reopened.ReplayAsync(
+            new InstrumentId(10),
+            DateTimeOffset.MinValue,
+            DateTimeOffset.MaxValue,
+            CancellationToken.None))
+        {
+            replayed.Add(record);
+        }
+
+        Assert.That(replayed, Has.Count.EqualTo(4));
+        Assert.That(replayed.Select(record => record.SchemaVersion).Distinct(),
+            Is.EqualTo(new[] { 2 }));
+    }
+
+    [Test]
+    public async Task RawWriterOrdersOutOfOrderSnapshotsBeforeAdvancingCheckpoint()
+    {
+        var path = Path.Combine(_directory, "snapshot-reorder.duckdb");
+        await using (var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test"))
+        await using (var writer = new RawMarketDataWriter(
+            store,
+            "ctp-test",
+            queueCapacity: 20,
+            batchSize: 10,
+            flushInterval: TimeSpan.FromMilliseconds(50),
+            snapshotGapTimeout: TimeSpan.FromSeconds(2)))
+        {
+            Assert.That(writer.TryWrite(SnapshotRecord(2, 0, 1).Event), Is.True);
+            await Task.Delay(30);
+            Assert.That(writer.TryWrite(SnapshotRecord(1, 0, 1).Event), Is.True);
+            await Task.Delay(100);
+        }
+
+        await using var reopened = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await reopened.OpenAsync(CancellationToken.None);
+        Assert.That(
+            await reopened.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(2));
+    }
+
+    private static RawMarketDataRecord SnapshotRecord(
+        int sequence,
+        int index,
+        int count)
+    {
+        var timestamp = new DateTimeOffset(
+            2026,
+            12,
+            2,
+            13,
+            30,
+            0,
+            TimeSpan.Zero).AddSeconds(sequence);
+        var kind = index == 0
+            ? MarketEventKind.Trade
+            : MarketEventKind.InstrumentState;
+        var header = new MarketEventHeader(
+            new InstrumentId(10),
+            timestamp,
+            timestamp.AddMilliseconds(1),
+            sequence,
+            kind,
+            "CTP",
+            DataQuality.Complete)
+        {
+            EventIndex = index,
+            EventCount = count
+        };
+        return new RawMarketDataRecord(
+            kind == MarketEventKind.Trade
+                ? new MarketDataEnvelope(
+                    header,
+                    new TradeEvent(3080m, 0, 1200, 3_696_000m, TradeDirection.Unknown))
+                : new MarketDataEnvelope(
+                    header,
+                    new InstrumentStateEvent(50_000m, 3050m, 3_200m, 3_000m, TradingStatus.Open)),
+            SchemaVersion.Current,
+            "test",
+            "ctp-test");
+    }
+
     private static RawMarketDataRecord Record(
         long sequence,
         DateTimeOffset? exchangeTime = null)

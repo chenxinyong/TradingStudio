@@ -80,6 +80,15 @@ public sealed class DuckDbRawMarketDataStore :
                     event_sequence BIGINT NOT NULL,
                     updated_at TIMESTAMPTZ NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS market_data_gaps (
+                    gap_id VARCHAR PRIMARY KEY,
+                    sequence BIGINT,
+                    instrument_id BIGINT,
+                    stage VARCHAR NOT NULL,
+                    reason VARCHAR NOT NULL,
+                    detected_at TIMESTAMPTZ NOT NULL,
+                    details VARCHAR
+                );
                 CREATE TABLE IF NOT EXISTS market_instruments (
                     instrument_id BIGINT PRIMARY KEY,
                     market VARCHAR NOT NULL,
@@ -202,6 +211,102 @@ public sealed class DuckDbRawMarketDataStore :
             _lastCheckpointSequence = Math.Max(
                 _lastCheckpointSequence ?? 0,
                 maxSequence);
+            Interlocked.Exchange(
+                ref _cachedCheckpointSequence,
+                _lastCheckpointSequence ?? 0);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async ValueTask WriteSnapshotBatchAsync(
+        RawSnapshotWriteBatch batch,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (batch.Events.Count == 0 && batch.Gaps.Count == 0)
+        {
+            return;
+        }
+
+        await EnsureOpenAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var transaction = _connection!.BeginTransaction();
+            if (batch.Events.Count > 0)
+            {
+                using var appender = _connection.CreateAppender("market_raw_events");
+                foreach (var record in batch.Events)
+                {
+                    var header = record.Event.Header;
+                    var row = appender.CreateRow();
+                    row.AppendValue((long)header.Instrument.Value)
+                        .AppendValue(header.Sequence)
+                        .AppendValue(header.Kind.ToString())
+                        .AppendValue(header.ExchangeTime.UtcDateTime)
+                        .AppendValue(header.ReceiveTime.UtcDateTime)
+                        .AppendValue(header.Source)
+                        .AppendValue((int)header.Quality)
+                        .AppendValue(record.SchemaVersion)
+                        .AppendValue(
+                            string.IsNullOrWhiteSpace(record.WriterVersion)
+                                ? _writerVersion
+                                : record.WriterVersion)
+                        .AppendValue(
+                            string.IsNullOrWhiteSpace(record.SourceAdapterVersion)
+                                ? _sourceAdapterVersion
+                                : record.SourceAdapterVersion)
+                        .AppendValue(JsonSerializer.Serialize(
+                            PersistedEnvelope.From(record.Event),
+                            SerializerOptions))
+                        .EndRow();
+                }
+
+                appender.Close();
+            }
+
+            if (batch.Gaps.Count > 0)
+            {
+                await using var gapCommand = _connection.CreateCommand();
+                gapCommand.Transaction = transaction;
+                gapCommand.CommandText =
+                    """
+                    INSERT OR REPLACE INTO market_data_gaps
+                        (gap_id, sequence, instrument_id, stage, reason, detected_at, details)
+                    VALUES ($gap_id, $sequence, $instrument_id, $stage, $reason, $detected_at, $details);
+                    """;
+                foreach (var gap in batch.Gaps)
+                {
+                    gapCommand.Parameters.Clear();
+                    gapCommand.Parameters.Add(new DuckDBParameter(
+                        "gap_id",
+                        Guid.NewGuid().ToString("N")));
+                    gapCommand.Parameters.Add(new DuckDBParameter(
+                        "sequence",
+                        (object?)gap.Sequence ?? DBNull.Value));
+                    gapCommand.Parameters.Add(new DuckDBParameter(
+                        "instrument_id",
+                        (object?)gap.Instrument?.Value ?? DBNull.Value));
+                    gapCommand.Parameters.Add(new DuckDBParameter("stage", gap.Stage));
+                    gapCommand.Parameters.Add(new DuckDBParameter("reason", gap.Reason));
+                    gapCommand.Parameters.Add(new DuckDBParameter(
+                        "detected_at",
+                        gap.DetectedAt.UtcDateTime));
+                    gapCommand.Parameters.Add(new DuckDBParameter(
+                        "details",
+                        (object?)gap.Details ?? DBNull.Value));
+                    await gapCommand.ExecuteNonQueryAsync(cancellationToken);
+                }
+            }
+
+            await SaveCheckpointCoreAsync(batch.CheckpointSequence, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            _lastCheckpointSequence = Math.Max(
+                _lastCheckpointSequence ?? 0,
+                batch.CheckpointSequence);
             Interlocked.Exchange(
                 ref _cachedCheckpointSequence,
                 _lastCheckpointSequence ?? 0);

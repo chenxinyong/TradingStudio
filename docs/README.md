@@ -61,6 +61,7 @@
 - [T0-05 测试与性能基线](reviews/MarketData_Phase0_测试与性能基线.md)
 - [MarketData Phase 1 Stage 1 最小埋点与失败复现报告](reviews/MarketData_Stage1_最小埋点与失败复现报告.md)
 - [MarketData Phase 1 Stage 2 MD-01 读写隔离与健康循环解耦报告](reviews/MarketData_Stage2_MD-01_读写隔离与健康循环解耦报告.md)
+- [MarketData Phase 1 Stage 3 MD-02 快照完整性与连续 Checkpoint 报告](reviews/MarketData_Stage3_MD-02_快照完整性与连续Checkpoint报告.md)
 
 ## 客户端
 

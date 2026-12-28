@@ -101,6 +101,19 @@ public sealed class CtpMarketEventNormalizer
         AddQuote(events, snapshot, instrument.Id, exchangeTime, sequence);
         AddDepth(events, snapshot, instrument.Id, exchangeTime, sequence);
         AddState(events, snapshot, instrument.Id, exchangeTime, sequence);
+        for (var index = 0; index < events.Count; index++)
+        {
+            var item = events[index];
+            events[index] = item with
+            {
+                Header = item.Header with
+                {
+                    EventIndex = index,
+                    EventCount = events.Count
+                }
+            };
+        }
+
         Normalized++;
         error = null;
         return true;

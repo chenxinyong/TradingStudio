@@ -30,6 +30,8 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
     private readonly int _queueCapacity;
     private Exception? _failure;
     private readonly bool _disposeStore;
+    private readonly TimeSpan _snapshotGapTimeout;
+    private const int SnapshotSchemaVersion = 2;
     private int _disposed;
 
     public RawMarketDataWriter(
@@ -39,7 +41,8 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         int batchSize = 2_000,
         TimeSpan? flushInterval = null,
         bool disposeStore = true,
-        Action<double, bool>? batchCompleted = null)
+        Action<double, bool>? batchCompleted = null,
+        TimeSpan? snapshotGapTimeout = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _batchCompleted = batchCompleted;
@@ -56,6 +59,11 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         _batchSize = batchSize;
         _queueCapacity = queueCapacity;
         _flushInterval = flushInterval ?? TimeSpan.FromSeconds(1);
+        _snapshotGapTimeout = snapshotGapTimeout ?? TimeSpan.FromSeconds(5);
+        if (_snapshotGapTimeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(nameof(snapshotGapTimeout));
+        }
         _queue = Channel.CreateBounded<MarketDataEnvelope>(
             new BoundedChannelOptions(queueCapacity)
             {
@@ -127,7 +135,159 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         try
         {
             await _store.OpenAsync(_shutdown.Token);
-            var batch = new List<RawMarketDataRecord>(_batchSize);
+            var nextSequence =
+                (await _store.GetCheckpointAsync(_shutdown.Token) ?? 0) + 1;
+            var pending = new Dictionary<long, PendingSnapshot>();
+            var reorder = new SortedDictionary<long, PendingSnapshot>();
+            var readyRecords = new List<RawMarketDataRecord>(_batchSize);
+            var readyGaps = new List<RawMarketDataGap>();
+            DateTimeOffset? gapSince = null;
+
+            async Task FlushReadyAsync()
+            {
+                if (readyRecords.Count == 0 && readyGaps.Count == 0)
+                {
+                    return;
+                }
+
+                var checkpoint = nextSequence - 1;
+                var events = readyRecords.ToArray();
+                var gaps = readyGaps.ToArray();
+                var started = Stopwatch.GetTimestamp();
+                try
+                {
+                    await _store.WriteSnapshotBatchAsync(
+                        new RawSnapshotWriteBatch(events, gaps, checkpoint),
+                        _shutdown.Token);
+                }
+                catch
+                {
+                    RecordBatchResult(started, succeeded: false);
+                    Interlocked.Increment(ref _failedBatches);
+                    throw;
+                }
+
+                Interlocked.Add(ref _written, events.Length);
+                Interlocked.Increment(ref _batches);
+                RecordBatchResult(started, succeeded: true);
+                readyRecords.Clear();
+                readyGaps.Clear();
+            }
+
+            void UpdateGapTimer(DateTimeOffset now)
+            {
+                if (reorder.Count > 0 && !reorder.ContainsKey(nextSequence))
+                {
+                    gapSince ??= now;
+                }
+                else
+                {
+                    gapSince = null;
+                }
+            }
+
+            async Task DrainContiguousAsync()
+            {
+                while (reorder.Remove(nextSequence, out var snapshot))
+                {
+                    if (readyRecords.Count > 0 &&
+                        readyRecords.Count + snapshot.Events.Count > _batchSize)
+                    {
+                        await FlushReadyAsync();
+                    }
+
+                    foreach (var index in snapshot.Events.Keys.OrderBy(value => value))
+                    {
+                        readyRecords.Add(ToRecord(snapshot.Events[index]));
+                    }
+
+                    nextSequence++;
+                }
+
+                UpdateGapTimer(DateTimeOffset.UtcNow);
+            }
+
+            void ProcessEvent(MarketDataEnvelope marketEvent)
+            {
+                var header = marketEvent.Header;
+                if (header.Sequence < nextSequence)
+                {
+                    return;
+                }
+
+                if (header.EventCount <= 0)
+                {
+                    reorder.TryAdd(
+                        header.Sequence,
+                        new PendingSnapshot(
+                            header.Sequence,
+                            header.Instrument,
+                            1,
+                            new Dictionary<int, MarketDataEnvelope> { [0] = marketEvent }));
+                    return;
+                }
+
+                if (!pending.TryGetValue(header.Sequence, out var snapshot))
+                {
+                    snapshot = new PendingSnapshot(
+                        header.Sequence,
+                        header.Instrument,
+                        header.EventCount,
+                        new Dictionary<int, MarketDataEnvelope>());
+                    pending[header.Sequence] = snapshot;
+                }
+
+                if (header.EventIndex < 0 || header.EventIndex >= header.EventCount)
+                {
+                    pending.Remove(header.Sequence);
+                    readyGaps.Add(new RawMarketDataGap(
+                        header.Sequence,
+                        header.Instrument,
+                        "RawWriter",
+                        "InvalidEventIndex",
+                        DateTimeOffset.UtcNow,
+                        $"EventIndex={header.EventIndex}, EventCount={header.EventCount}"));
+                    return;
+                }
+
+                snapshot.Events.TryAdd(header.EventIndex, marketEvent);
+                if (snapshot.Events.Count == snapshot.Expected)
+                {
+                    pending.Remove(header.Sequence);
+                    reorder[header.Sequence] = snapshot;
+                }
+            }
+
+            async Task CheckGapTimeoutAsync()
+            {
+                if (gapSince is not { } since ||
+                    DateTimeOffset.UtcNow - since < _snapshotGapTimeout)
+                {
+                    return;
+                }
+
+                var sequence = nextSequence;
+                InstrumentId? instrument = null;
+                var reason = "MissingSnapshot";
+                if (pending.Remove(sequence, out var incomplete))
+                {
+                    instrument = incomplete.Instrument;
+                    reason = "IncompleteSnapshot";
+                }
+
+                readyGaps.Add(new RawMarketDataGap(
+                    sequence,
+                    instrument,
+                    "RawWriter",
+                    reason,
+                    DateTimeOffset.UtcNow,
+                    null));
+                nextSequence++;
+                gapSince = null;
+                await DrainContiguousAsync();
+                await FlushReadyAsync();
+            }
+
             using var timer = new PeriodicTimer(_flushInterval);
             Task<bool>? timerTask = null;
             Task<bool>? readTask = null;
@@ -143,10 +303,12 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
                     while (_queue.Reader.TryRead(out var remaining))
                     {
                         Interlocked.Decrement(ref _pending);
-                        batch.Add(ToRecord(remaining));
+                        ProcessEvent(remaining);
                     }
 
-                    await FlushAsync(batch);
+                    await DrainContiguousAsync();
+                    await CheckGapTimeoutAsync();
+                    await FlushReadyAsync();
                     return;
                 }
 
@@ -154,22 +316,22 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
                 {
                     if (!await readTask)
                     {
-                        await FlushAsync(batch);
+                        await DrainContiguousAsync();
+                        await FlushReadyAsync();
                         return;
                     }
 
                     readTask = null;
-                    MarketDataEnvelope marketEvent;
-                    while (batch.Count < _batchSize &&
-                           _queue.Reader.TryRead(out marketEvent))
+                    while (_queue.Reader.TryRead(out var marketEvent))
                     {
                         Interlocked.Decrement(ref _pending);
-                        batch.Add(ToRecord(marketEvent));
+                        ProcessEvent(marketEvent);
                     }
 
-                    if (batch.Count >= _batchSize)
+                    await DrainContiguousAsync();
+                    if (readyRecords.Count >= _batchSize)
                     {
-                        await FlushAsync(batch);
+                        await FlushReadyAsync();
                     }
 
                     continue;
@@ -177,7 +339,8 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
 
                 await timerTask;
                 timerTask = null;
-                await FlushAsync(batch);
+                await CheckGapTimeoutAsync();
+                await FlushReadyAsync();
                 if (_queue.Reader.Completion.IsCompleted &&
                     !_queue.Reader.TryPeek(out _))
                 {
@@ -196,29 +359,29 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         }
     }
 
-    private async Task FlushAsync(List<RawMarketDataRecord> batch)
+    private sealed class PendingSnapshot
     {
-        if (batch.Count == 0)
+        public PendingSnapshot(
+            long sequence,
+            InstrumentId instrument,
+            int expected,
+            Dictionary<int, MarketDataEnvelope> events)
         {
-            return;
+            Sequence = sequence;
+            Instrument = instrument;
+            Expected = expected;
+            Events = events;
         }
 
-        var started = Stopwatch.GetTimestamp();
-        try
-        {
-            await _store.WriteRawBatchAsync(batch.ToArray(), _shutdown.Token);
-        }
-        catch
-        {
-            RecordBatchResult(started, succeeded: false);
-            Interlocked.Increment(ref _failedBatches);
-            throw;
-        }
+        public long Sequence { get; }
 
-        Interlocked.Add(ref _written, batch.Count);
-        Interlocked.Increment(ref _batches);
-        RecordBatchResult(started, succeeded: true);
-        batch.Clear();
+        public InstrumentId Instrument { get; }
+
+        public int Expected { get; }
+
+        public Dictionary<int, MarketDataEnvelope> Events { get; }
+
+        public int Count => Events.Count;
     }
 
     private void RecordBatchResult(long started, bool succeeded)
@@ -251,7 +414,9 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
     private RawMarketDataRecord ToRecord(MarketDataEnvelope marketEvent) =>
         new(
             marketEvent,
-            SchemaVersion.Current,
+            marketEvent.Header.EventCount > 0
+                ? SnapshotSchemaVersion
+                : SchemaVersion.Current,
             "market-data-raw-writer",
             _sourceAdapterVersion);
 }
