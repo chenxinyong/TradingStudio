@@ -10,5 +10,6 @@ public enum CtpNormalizationRejection
     UnknownInstrument,
     OutOfSession,
     TradingDayMismatch,
-    OutOfOrder
+    OutOfOrder,
+    DepthEventKeyConflict
 }

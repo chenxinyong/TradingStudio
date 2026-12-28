@@ -95,6 +95,17 @@ public sealed class CtpMarketEventNormalizer
             return false;
         }
 
+        // D-01 防护检查：多档 Depth 事件当前共享 (Sequence, Kind=Depth)，与 Raw 主键冲突；
+        // 在 Raw 主键/事件键方案获批前拒绝此类快照并显式计数，避免静默写入失败。
+        if (CountDepthLevels(snapshot) > 1)
+        {
+            Rejected++;
+            rejection = CtpNormalizationRejection.DepthEventKeyConflict;
+            error = $"合约 {snapshot.InstrumentId} 快照包含多个非零深度档位，" +
+                "当前 Raw 主键不支持同快照多个 Depth 事件（D-01 防护）。";
+            return false;
+        }
+
         _lastExchangeTimes[instrument.Id] = exchangeTime;
         var sequence = _sequence.Next();
         AddTrade(events, snapshot, instrument.Id, exchangeTime, sequence);
@@ -306,6 +317,28 @@ public sealed class CtpMarketEventNormalizer
             actionDay.ToDateTime(updateTime).AddMilliseconds(snapshot.UpdateMilliseconds),
             ChinaFuturesSessions.TimeZone.BaseUtcOffset);
         return true;
+    }
+
+    private static int CountDepthLevels(in CtpTickSnapshot snapshot)
+    {
+        var count = 0;
+        Count(snapshot.BidPrice2, snapshot.BidVolume2);
+        Count(snapshot.BidPrice3, snapshot.BidVolume3);
+        Count(snapshot.BidPrice4, snapshot.BidVolume4);
+        Count(snapshot.BidPrice5, snapshot.BidVolume5);
+        Count(snapshot.AskPrice2, snapshot.AskVolume2);
+        Count(snapshot.AskPrice3, snapshot.AskVolume3);
+        Count(snapshot.AskPrice4, snapshot.AskVolume4);
+        Count(snapshot.AskPrice5, snapshot.AskVolume5);
+        return count;
+
+        void Count(double price, int size)
+        {
+            if (price > 0 || size > 0)
+            {
+                count++;
+            }
+        }
     }
 
     private static bool TryDecimal(double value, out decimal result)

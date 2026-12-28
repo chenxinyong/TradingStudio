@@ -36,7 +36,7 @@ public sealed class CtpMarketEventNormalizerTests
     }
 
     [Test]
-    public void EmitsDepthEventsForFiveLevels()
+    public void RejectsMultiLevelDepthSnapshotDuringD01Protection()
     {
         var normalizer = CreateNormalizer();
         var events = new List<MarketDataEnvelope>();
@@ -53,77 +53,15 @@ public sealed class CtpMarketEventNormalizerTests
         };
 
         Assert.That(
-            normalizer.TryNormalize(snapshot, events, out var error),
-            Is.True,
-            error);
-        var depths = events
-            .Where(marketEvent => marketEvent.Header.Kind == MarketEventKind.Depth)
-            .Select(marketEvent => marketEvent.Depth!.Value)
-            .ToArray();
-        Assert.That(depths, Has.Length.EqualTo(4));
-        Assert.Multiple(() =>
-        {
-            Assert.That(
-                depths.Any(depth =>
-                    depth.Side == DepthSide.Bid &&
-                    depth.Level == 2 &&
-                    depth.Price == 3078m &&
-                    depth.Size == 5),
-                Is.True);
-            Assert.That(
-                depths.Any(depth =>
-                    depth.Side == DepthSide.Bid &&
-                    depth.Level == 5 &&
-                    depth.Price == 3075m &&
-                    depth.Size == 9),
-                Is.True);
-            Assert.That(
-                depths.Any(depth =>
-                    depth.Side == DepthSide.Ask &&
-                    depth.Level == 2 &&
-                    depth.Price == 3082m &&
-                    depth.Size == 4),
-                Is.True);
-            Assert.That(
-                depths.Any(depth =>
-                    depth.Side == DepthSide.Ask &&
-                    depth.Level == 5 &&
-                    depth.Price == 3085m &&
-                    depth.Size == 8),
-                Is.True);
-        });
-    }
-
-    [Test]
-    public void KnownIssue_FiveLevelDepthSharesSequenceAndKind()
-    {
-        // Stage 1 复现用例（D-01）：同一快照的多个 Depth 事件共享 (Sequence, Kind)。
-        var normalizer = CreateNormalizer();
-        var events = new List<MarketDataEnvelope>();
-        var snapshot = CreateSnapshot() with
-        {
-            BidPrice2 = 3078,
-            BidVolume2 = 5,
-            BidPrice3 = 3077,
-            BidVolume3 = 6,
-            AskPrice2 = 3082,
-            AskVolume2 = 4
-        };
-
-        Assert.That(
-            normalizer.TryNormalize(snapshot, events, out var error),
-            Is.True,
-            error);
-        var depths = events
-            .Where(marketEvent => marketEvent.Header.Kind == MarketEventKind.Depth)
-            .ToArray();
-        Assert.That(depths, Has.Length.EqualTo(3));
-        Assert.That(
-            depths.Select(item => item.Header.Sequence).Distinct().ToArray(),
-            Has.Length.EqualTo(1));
-        Assert.That(
-            depths.Select(item => item.Header.Kind).Distinct(),
-            Is.EqualTo(new[] { MarketEventKind.Depth }));
+            normalizer.TryNormalize(
+                snapshot,
+                events,
+                out var error,
+                out var rejection),
+            Is.False);
+        Assert.That(rejection, Is.EqualTo(CtpNormalizationRejection.DepthEventKeyConflict));
+        Assert.That(error, Does.Contain("D-01"));
+        Assert.That(events, Is.Empty);
     }
 
     [Test]
