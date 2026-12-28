@@ -102,27 +102,30 @@ CTP TD 合约发现
     ↓
 订阅计划（分片、合约目录、交易日历）
     ↓
-CTP MD 原生回调（固定深度快照）
+CTP MD 原生回调（含买卖 1~5 档快照）
     ↓
-有界 Channel
+有界 Channel（FtdcMdSession._ticks）
     ↓
-CtpMarketEventNormalizer（Trade / Quote / InstrumentState）
+CtpMarketDataSession + CtpMarketEventNormalizer（Trade / Quote / Depth / InstrumentState）
     ↓
-MarketEventHub ──→ Raw DuckDB（事实源）
-    │                 ↓
-    │             MinuteBarAggregator
-    │                 ↓
-    │             分钟线 / 派生线 / 质量标记
-    │                 ↓
-    │             Parquet 归档（按交易日、周期、合约分区）
-    ↓
-MarketPushService（Latest / Raw 批量、Snapshot、背压）
-    ↓
-SignalR /hub/marketdata（WebSocket + JSON）
+WorkerEventRouter
+    ├─→ RawMarketDataWriter → DuckDB（market_raw_events，事实源）
+    │                               ↓
+    │                         MinuteBarAggregator
+    │                               ↓
+    │                         分钟线 / 派生线 / 质量标记 → Parquet 归档
+    └─→ MarketEventHub → MarketPushService（Latest / Raw 批量、Snapshot、背压）
+                               ↓
+                         SignalR /hub/marketdata（WebSocket + JSON）
 ```
 
-HTTP 接口负责 schema、合约、历史分钟/派生线和归档查询；实时推送只使用
-SignalR。Worker 进程内托管 API，避免两个进程同时打开同一个 DuckDB 文件。
+HTTP 接口负责 `/api/v1/*` 历史查询（capabilities/calendar/instruments/coverage/ticks/bars/ticks/latest）及旧端点；实时推送只使用
+SignalR（`Depth=1/5`）。Worker 进程内托管 API，避免两个进程同时打开同一个 DuckDB 文件。
+
+**当前阶段优先级（2026-12-28）**：最高优先级是保证 MarketData 实时采集稳定性与数据质量；
+先完成 MarketData 专项整改 Phase 0 评审与 Phase 1（MD-01/MD-02/MD-03 及质量门禁、可观测性）修复，
+其余模块后续阶段暂缓。详见 [V1.0 设计基线附录 F](TradingStudio_Quant_Execution_Engine_V1.0_Design.md)
+与 [Phase 0 审计汇总](../reviews/MarketData_Phase0_审计汇总.md)。
 
 ## 质量门禁
 

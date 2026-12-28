@@ -49,6 +49,17 @@
 - [全市场自动订阅](MarketData/observability/universe.md)
 - [性能门禁](MarketData/observability/benchmarks.md)
 
+## 整改任务与审计
+
+- [MarketData 专项整改任务书 V1.0](tasks/MarketData_专项整改任务书_V1.0.md)
+- [MarketData 专项整改执行计划 V1.0](tasks/MarketData_专项整改执行计划_V1.0.md)
+- [MarketData Phase 0 审计汇总与整改优先级](reviews/MarketData_Phase0_审计汇总.md)
+- [T0-01 项目结构审计](reviews/MarketData_Phase0_项目结构审计.md)
+- [T0-02 行情链路审计](reviews/MarketData_Phase0_行情链路审计.md)
+- [T0-03 并发与持久化审计](reviews/MarketData_Phase0_并发与持久化审计.md)
+- [T0-04 数据模型审计](reviews/MarketData_Phase0_数据模型审计.md)
+- [T0-05 测试与性能基线](reviews/MarketData_Phase0_测试与性能基线.md)
+
 ## 客户端
 
 - [tscli 使用说明](cli/README.md)

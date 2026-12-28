@@ -75,7 +75,10 @@ TradingStudio 已经建立了行情与历史数据基础设施，主要方向包
 - 历史数据中的合成接收时间不能用于真实网络延迟分析；
 - 回测数据可用时间、修订版本和交易日历必须纳入防未来函数治理。
 
-截至 2026-12-27 的代码核对实现基线（`main @ 57d7334`）、已实现能力、数据事实、已知缺口与对齐约定见**附录 F**；交易引擎的详细规则、调度顺序、指标与验收场景见**附录 G**；代码级差距审计与修复跟踪见**附录 H**。
+截至 2026-12-27 的代码核对实现基线（`main @ 57d7334`，2026-12-28 复核时代码与 `main @ 7b50906` 一致，后者仅合并文档）、已实现能力、数据事实、已知缺口与对齐约定见**附录 F**；交易引擎的详细规则、调度顺序、指标与验收场景见**附录 G**；代码级差距审计与修复跟踪见**附录 H**。2026-12-28 的 MarketData 专项整改 Phase 0 审计（任务书 `docs/tasks/MarketData_专项整改任务书_V1.0.md`，报告 `docs/reviews/MarketData_Phase0_*.md`）进一步确认了可靠性 P0 问题，详见 F.1/F.4.1。
+
+**当前阶段优先级（2026-12-28 人工确认）**：现阶段最高优先级是**保证 MarketData 实时采集的稳定性与数据质量**。执行顺序为：先完成 MarketData 专项整改任务书 Phase 0 评审并对齐文档，再按 Phase 1 的 MD-01（DuckDB 读写隔离与锁范围）、MD-02（持久化确认与 checkpoint）、MD-03（队列溢出和背压）以及质量门禁/可观测性修复推进；Strategy、Trading、Backtest、云端部署、Web/WPF 与 AI 能力等后续阶段暂缓，需另行人工批准后启动。
+
 
 ### 2.2 核心设计约束
 
@@ -4814,7 +4817,7 @@ API 响应统一包含 `schemaVersion`、`requestId`、`generatedAt`、`data`、
 
 ### 81.3 Trading Engine 接入重点
 
-在 Event、Strategy、Risk、OMS、Ledger 的边界接入 Recorder。优先使用现有 EventId、CorrelationId、CausationId、RunId 等字段，避免重复造一套身份体系。对于尚未实现的模块，只定义契约，不虚构运行数据。
+在 Event、Strategy、Risk、OMS、Ledger 的边界接入 Recorder。当前 `MarketEventHeader` 尚无 `EventId/CorrelationId/CausationId/RunId` 字段；按附录 F.2 与 F.4.1 Phase 0 的约定，以向后兼容的 Schema 版本化引入这些标识（不得假设现有字段已存在），避免重复造多套身份体系。对于尚未实现的模块，只定义契约，不虚构运行数据。
 
 ### 81.4 交易安全优先级
 
@@ -4864,13 +4867,13 @@ API 响应统一包含 `schemaVersion`、`requestId`、`generatedAt`、`data`、
 
 ## 附录 F：基于当前代码的实现基线、数据平台升级与实施路线（2026-12-27）
 
-> 本附录整合原《TradingStudio 设计升级稿（2026-12-27）》中 V1.0 正文尚未展开、但开发执行必需的独有内容：基于 `main @ 57d7334` 的代码核对基线、与仓库现状的对齐约定、研究数据平台升级、从当前代码出发的 Phase 0–4 实施路线，以及需 ADR/修订正文的遗留事项。原升级稿已合并并删除；本附录随 V1.0 基线维护。
+> 本附录整合原《TradingStudio 设计升级稿（2026-12-27）》中 V1.0 正文尚未展开、但开发执行必需的独有内容：基于 `main @ 57d7334`（代码与 `main @ 7b50906` 一致，后者仅文档合并）的代码核对基线、与仓库现状的对齐约定、研究数据平台升级、从当前代码出发的 Phase 0–4 实施路线，以及需 ADR/修订正文的遗留事项。原升级稿已合并并删除；本附录随 V1.0 基线维护。
 
-### F.1 当前代码实现基线（main @ 57d7334）
+### F.1 当前代码实现基线（main @ 57d7334；2026-12-28 复核）
 
 | 能力域 | 当前实现 | 代码位置 | 状态 | 主要缺口 |
 |---|---|---|---|---|
-| 实时行情采集 | CTP 全市场订阅、8 分片、多前置轮换、重连、健康文件、优雅停止 | `src/Server/MarketData/Worker`、`Adapters.Ctp`、`src/Ops/MarketData` | 已上线验证 | 五档事件量放大未压测；五档空档清理；日历年度维护 |
+| 实时行情采集 | CTP 全市场订阅、8 分片、多前置轮换、重连、健康文件、优雅停止 | `src/Server/MarketData/Worker`、`Adapters.Ctp`、`src/Ops/MarketData` | 已上线验证 | 2026-12-28 专项审计确认：DuckDB 读锁长期占用阻塞写入、checkpoint 非连续持久化、CTP/Raw/Bar 队列溢出治理不足、多档 Depth 唯一键冲突（潜在）、归档文件/Catalog 非原子、归档阻塞健康循环（详见 `docs/reviews/MarketData_Phase0_*.md`）；五档事件量放大未压测；五档空档清理；日历年度维护 |
 | 历史 Tick 数据湖 | 统一 Parquet 契约、`coverage.json` 目录；金数源 2020-01-02～2026-06-30、live 2026-12-17 起 | `Archive.Parquet`、`Tooling/MarketData/Lake.Cli` | 已导入并哈希校验 | 2026-07～12 无源数据；缺 PIT 合约主数据/费用保证金；K 线未物化 |
 | 行情质量检查 | Session 报告、证据采样、`check-marketdata.py`、BarsGap/健康率/重连/登录超时降级 | `src/Ops/MarketData/{schedule,validate}` | 已实现 | 数据丢失类 WARN 降级过宽；告警无投递闭环；监控模块未实现 |
 | 统一历史 API | `/api/v1/{capabilities,calendar,instruments,coverage,ticks,bars,ticks/latest}`；质量位过滤；409 语义 | `MarketData.Api`、`Persistence.DuckDB`、`Shared.Contracts` | 已实现并真实数据验证 | 旧端点仍读会话库/旧归档；API Key 默认关闭；DTO 与共享契约手工重复 |
@@ -4885,7 +4888,7 @@ API 响应统一包含 `schemaVersion`、`requestId`、`generatedAt`、`data`、
 
 **数据事实基线**（`C:\MarketData\lake`）：金数源 7,134 个分区、13,595,661,021 行、约 84.07 GiB（2020-01-02～2026-06-30）；live 分区自 2026-12-17 起持续归档；`coverage.json` 为唯一目录事实源。
 
-**代码级差距审计与修复跟踪**详见附录 H。
+**代码级差距审计与修复跟踪**详见附录 H。2026-12-28 完成了《MarketData 专项整改任务书 V1.0》的 Phase 0 审计：代码基线复核、行情链路、并发与持久化、数据模型、测试与性能基线；结论为 Phase 0 五项任务完成、缺陷清单与优先级待人工确认，详见 `docs/reviews/MarketData_Phase0_审计汇总.md`。
 
 ### F.2 仓库现状与 V1.0 的对齐约定
 
@@ -5002,6 +5005,8 @@ C:\MarketData\lake\
 
 > 每一阶段完成必须满足：0 警告 0 错误、全量测试通过、相关文档更新、无未处理 P0 回归。
 > 附录 F.4 的 Phase 0–4 是**当前代码实施顺序**；与 V1.0 的阶段编号对应关系如下（不改变 V1.0 的总体阶段定义）：
+>
+> **与 MarketData 专项整改任务书的关系及当前优先级（2026-12-28 人工确认）**：`docs/tasks/MarketData_专项整改任务书_V1.0.md` 是 MarketData 可靠性专项子计划，**现阶段最高优先级是保证 MarketData 采集稳定性与数据质量**。其 Phase 0（只审计）已完成，报告见 `docs/reviews/MarketData_Phase0_*.md`；其 Phase 1（MD-01 DuckDB 读写隔离、MD-02 持久化确认与 Checkpoint、MD-03 队列溢出与背压）是对本附录 F.4.1 中“混合负载资源基线/发布持久化可见性边界/队列与归档可靠性”的细化与优先执行项。F.4.2 研究数据基础及 Phase 2–4 后续阶段等待采集稳定性与数据质量验收后再启动。任务书 §14 停止条件适用于 MD-01（改变数据库访问架构）和 D-01（改变核心数据模型/Raw 存储主键），实施前必须先提交设计并获人工批准。配套执行计划（Stage 0–8、A-01～A-08 补齐项、量化验收阈值与线上采集变更约束）见 `docs/tasks/MarketData_专项整改执行计划_V1.0.md`。
 
 | 本附录阶段 | 对应 V1.0 路线 |
 |---|---|
@@ -5087,8 +5092,9 @@ C:\MarketData\lake\
 6. **存储分工**：交易账本按 V1.0 §59 仍需最终确认 SQLite 或 PostgreSQL（本附录按附录 G 交易引擎详细设计先 SQLite 起步）；V1.0 §71 的 PostgreSQL/对象存储/Loki/Tempo/Qdrant 属于可观测性/诊断索引方向，当前仓库未引入相关依赖（见 `Directory.Packages.props`），需 ADR 与 CI 更新。
 7. **指标与告警名称**：V1.0 §66.1 的 `marketdata_stale_seconds`、`marketdata_sequence_gap_total` 在当前 `MarketDataMetrics.cs` 中不存在；本附录按现有名称执行，新增指标与告警映射待补充。
 8. **合成 ReceiveTime 机器可读标识**：V1.0 §63.4 要求 Synthetic/Estimated 标记；当前只在 `tick-contract.md` 文档说明，Schema/Parquet/API 尚未落地字段或 QualityFlag，Phase 0 补。
-9. **V1.0 现状基线**：V1.0 §2.1 仍为概括性描述，已补充指向附录 F/G/H 的说明；具体已实现能力（`/api/v1/calendar`、`/api/v1/ticks/latest`、SignalR 五档、`excludeQualityFlags`、`RiskPipeline` v0.1、`tscli` 与 252 测试）以附录 F.1 为代码核对基线，差距记录见附录 H。
-10. **事件/诊断 ID 字段**：V1.0 §81.3 “优先使用现有 EventId/CorrelationId/CausationId/RunId”与当前 `MarketEventHeader` 实际字段不符；Phase 0 按兼容 Schema 新增。
+9. **V1.0 现状基线**：V1.0 §2.1 仍为概括性描述，已补充指向附录 F/G/H 的说明；具体已实现能力（`/api/v1/calendar`、`/api/v1/ticks/latest`、SignalR 五档、`excludeQualityFlags`、`RiskPipeline` v0.1、`tscli` 与 252 测试）以附录 F.1 为代码核对基线，差距记录见附录 H。2026-12-28 MarketData 专项整改 Phase 0 复核结果已补入 F.1/F.4.1（基线 `main @ 7b50906` 代码与 `57d7334` 一致，仅文档合并）。
+10. **事件/诊断 ID 字段**：V1.0 §81.3 已按 2026-12-28 复核修订为“当前 `MarketEventHeader` 尚无这些字段，按兼容 Schema 引入”；Phase 0 按兼容 Schema 新增。
+11. **MarketData 专项整改任务书与本路线的关系**：任务书 Phase 0 审计已完成；其 Phase 1（MD-01~MD-03）与 F.4.1 可靠性修复重叠且优先级更高，执行顺序、停止条件与验收以任务书及人工确认为准；任务书 Phase 2/3（MD-04~MD-08）与 F.4.1 归档/可观测性/故障注入项对应。
 
 ### F.6 关键风险分析与验证实验
 
@@ -5135,10 +5141,10 @@ C:\MarketData\lake\
 | 数据消费 | 历史查询、SignalR 实时推送 | 历史与实时衔接、滚动窗口、指标预热 |
 | 决策与交易 | 尚未形成端到端闭环 | 策略、组合、风控、订单、成交、对账与绩效 |
 
-沿用[平台架构与模块约定](overview.md)及 2026-12-15 总体架构评估的模块化单体方案。
+沿用[平台架构与模块约定](overview.md)及 V1.0 附录 F.6 的模块化单体与资源隔离方案（原 2026-12-15 总体架构评估的有效风险分析已并入 F.6）。
 下文的接口名、事件名和运行流程是目标设计，不代表已有 API。第一版不引入分布式消息中间件。
 
-**与当前代码基线的衔接（2026-12-27）**：截至 `main @ 57d7334`，行情侧已实现统一 Tick 数据湖、`/api/v1/{capabilities,calendar,instruments,coverage,ticks,bars,ticks/latest}`、SignalR `Depth=1/5` 与 `excludeQualityFlags`；风控侧已实现 `RiskPipeline` v0.1（13 条事前规则、审批绑定/过期校验、进程内预占账本）与 `Trading/` 共享契约；`Strategy`、`Trading`、`Backtest`、`Monitoring` 仍为预留。完整代码核对基线、数据事实与 Phase 0–4 实施路线见 V1.0 附录 F.1/F.4。
+**与当前代码基线的衔接（2026-12-27，2026-12-28 复核）**：截至 `main @ 57d7334`（代码与 `main @ 7b50906` 一致，后者仅文档合并），行情侧已实现统一 Tick 数据湖、`/api/v1/{capabilities,calendar,instruments,coverage,ticks,bars,ticks/latest}`、SignalR `Depth=1/5` 与 `excludeQualityFlags`；风控侧已实现 `RiskPipeline` v0.1（13 条事前规则、审批绑定/过期校验、进程内预占账本）与 `Trading/` 共享契约；`Strategy`、`Trading`、`Backtest`、`Monitoring` 仍为预留。完整代码核对基线、数据事实与 Phase 0–4 实施路线见 V1.0 附录 F.1/F.4。
 
 ### G.2 总体架构
 
@@ -5553,5 +5559,6 @@ sequenceDiagram
 | 版本 | 变更 |
 |---|---|
 | V1.0 | 统一设计基线：整合量化执行引擎、AI 智能平面、云端 7×24 运维，以及 Observability & Diagnostics（统一 ID、Data Lineage、Strategy Execution Trace、Logs、Metrics、Trace、Incident、Web/CLI 诊断、存储、背压、AI 诊断和验收规范）；合并原设计升级稿为附录 F（当前代码基线、数据平台升级、Phase 0–4 实施路线与对齐遗留事项）；合并原交易引擎详细设计为附录 G（交易引擎详细设计：K 线规则、调度顺序、指标、撮合与验收场景）；合并原代码级差距审计为附录 H（差距审计与修复跟踪）；合并原 2026-12-15 总体架构评估中的两项关键风险分析为附录 F.6 |
+| V1.0（2026-12-28 复核） | 按 MarketData 专项整改 Phase 0 审计（`docs/tasks/MarketData_专项整改任务书_V1.0.md`、`docs/reviews/MarketData_Phase0_*.md`）补充 F.1/F.4.1 的可靠性 P0 发现与任务书 Phase 1 对应关系；更新代码基线说明（`main @ 7b50906` 仅文档合并，代码同 `57d7334`）；修订 §81.3 关于现有 EventId/CorrelationId 的失实表述；更新 F.5 遗留事项状态（新增任务书与路线关系项）；按 2026-12-28 人工确认，明确现阶段最高优先级为 MarketData 采集稳定性与数据质量，暂缓策略/交易/回测/云端/客户端/AI 后续阶段 |
 
 **文档状态说明**：本文件为设计基线。项目当前实现状态必须通过仓库代码审查、构建测试、集成测试和生产演练分别确认；本文中的接口和 SLO 建议不代表已经实现或已经验证。
