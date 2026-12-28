@@ -52,6 +52,11 @@ public sealed class MarketDataWorker : BackgroundService
     private long _ctpDroppedTotal;
     private long _lastHubDropped;
     private long _lastRouterErrors;
+    private int _archiveInProgress;
+    private int _archivedThroughDayNumber;
+    private long _archiveRetryAfterTicks;
+    private Task? _archiveTask;
+    private int _universeRefreshInProgress;
 
     public MarketDataWorker(
         IOptions<WorkerOptions> options,
@@ -297,6 +302,9 @@ public sealed class MarketDataWorker : BackgroundService
             var archiveTime = TimeOnly.Parse(_options.ArchiveSchedule);
             var archivedThrough =
                 await archiveService.ReadArchivedThroughAsync(stoppingToken);
+            Interlocked.Exchange(
+                ref _archivedThroughDayNumber,
+                archivedThrough?.DayNumber ?? 0);
             _logger.LogInformation(
                 "归档游标：{ArchivedThrough}；每日归档时间={ArchiveSchedule}。",
                 archivedThrough?.ToString("yyyyMMdd") ??
@@ -610,8 +618,7 @@ public sealed class MarketDataWorker : BackgroundService
                     routerErrors,
                     metrics.LastCommitAt,
                     barMetrics.LastCommitAt);
-                var currentCheckpoint =
-                    await _store.GetCheckpointAsync(stoppingToken) ?? 0;
+                var currentCheckpoint = _store.LastCheckpointSequence;
                 _health.SetPersistence(
                     currentCheckpoint,
                     metrics.Written + barMetrics.Written,
@@ -629,29 +636,35 @@ public sealed class MarketDataWorker : BackgroundService
                     localNow.UtcTicks - Interlocked.Read(
                         ref _lastUniverseRefreshTicks) >=
                     TimeSpan.FromMinutes(
-                        _options.UniverseRefreshMinutes).Ticks)
+                        _options.UniverseRefreshMinutes).Ticks &&
+                    Interlocked.CompareExchange(
+                        ref _universeRefreshInProgress, 1, 0) == 0)
                 {
-                    try
+                    Interlocked.Exchange(
+                        ref _lastUniverseRefreshTicks,
+                        localNow.UtcTicks);
+                    _ = Task.Run(async () =>
                     {
-                        await RefreshUniverseAsync(stoppingToken);
-                    }
-                    catch (OperationCanceledException)
-                        when (stoppingToken.IsCancellationRequested)
-                    {
-                        throw;
-                    }
-                    catch (Exception exception)
-                    {
-                        _logger.LogWarning(
-                            exception,
-                            "合约宇宙刷新失败，继续使用当前订阅集合。");
-                    }
-                    finally
-                    {
-                        Interlocked.Exchange(
-                            ref _lastUniverseRefreshTicks,
-                            DateTimeOffset.Now.UtcTicks);
-                    }
+                        try
+                        {
+                            await RefreshUniverseAsync(stoppingToken);
+                        }
+                        catch (OperationCanceledException)
+                            when (stoppingToken.IsCancellationRequested)
+                        {
+                        }
+                        catch (Exception exception)
+                        {
+                            _logger.LogWarning(
+                                exception,
+                                "合约宇宙刷新失败，继续使用当前订阅集合。");
+                        }
+                        finally
+                        {
+                            Interlocked.Exchange(
+                                ref _universeRefreshInProgress, 0);
+                        }
+                    });
                 }
 
                 localNow = DateTimeOffset.Now;
@@ -752,112 +765,25 @@ public sealed class MarketDataWorker : BackgroundService
 
                 var candidateDay = DateOnly.FromDateTime(
                     localNow.Date.AddDays(-1));
-                if (TimeOnly.FromDateTime(localNow.DateTime) >= archiveTime)
+                if (TimeOnly.FromDateTime(localNow.DateTime) >= archiveTime &&
+                    Interlocked.Read(ref _archiveRetryAfterTicks) <= localNow.UtcTicks &&
+                    Interlocked.CompareExchange(ref _archiveInProgress, 1, 0) == 0)
                 {
-                    var nextDay = archivedThrough.HasValue
-                        ? archivedThrough.Value.AddDays(1)
+                    var archivedThroughDay = Volatile.Read(
+                        ref _archivedThroughDayNumber);
+                    var nextDay = archivedThroughDay > 0
+                        ? DateOnly.FromDayNumber((int)archivedThroughDay).AddDays(1)
                         : candidateDay;
                     if (nextDay <= candidateDay)
                     {
-                        var partitionCount = 0;
-                        if (nextDay.DayOfWeek is (
-                            DayOfWeek.Saturday or DayOfWeek.Sunday))
-                        {
-                            _logger.LogInformation(
-                                "跳过周末 {TradingDay}，归档游标推进。",
-                                nextDay);
-                        }
-                        else
-                        {
-                            _logger.LogInformation(
-                                "开始归档交易日 {TradingDay}……",
-                                nextDay);
-                            using var archiveActivity =
-                                MarketDataDiagnostics.Source.StartActivity(
-                                    "archive-day");
-                            archiveActivity?.SetTag(
-                                "marketdata.trading_day",
-                                nextDay.ToString("yyyyMMdd"));
-                            var archiveTimer = Stopwatch.StartNew();
-                            partitionCount =
-                                await archiveService.ArchiveDayAsync(
-                                    GetArchivePlanSnapshot(),
-                                    nextDay,
-                                    stoppingToken);
-                            archiveTimer.Stop();
-                            _metrics.ArchiveDurationSeconds.Record(
-                                archiveTimer.Elapsed.TotalSeconds,
-                                new KeyValuePair<string, object?>(
-                                    "trading.day",
-                                    nextDay.ToString("yyyyMMdd")));
-                            var peakWorkingSet = Process.GetCurrentProcess().PeakWorkingSet64;
-                            _metrics.UpdateArchivePeakWorkingSet(peakWorkingSet);
-                            _logger.LogInformation(
-                                "归档观测：交易日 {TradingDay}，耗时 {ElapsedSeconds:F1}s，" +
-                                "分区 {Partitions}，峰值工作集 {PeakWorkingSetMb:F1} MB，" +
-                                "raw读 {RawReadSeconds:F1}s，raw写 {RawWriteSeconds:F1}s，" +
-                                "bars读 {BarsReadSeconds:F1}s，bars写 {BarsWriteSeconds:F1}s，" +
-                                "校验 {VerifySeconds:F1}s。",
-                                nextDay,
-                                archiveTimer.Elapsed.TotalSeconds,
-                                partitionCount,
-                                peakWorkingSet / 1024d / 1024d,
-                                archiveService.LastRawReadSeconds,
-                                archiveService.LastRawWriteSeconds,
-                                archiveService.LastBarsReadSeconds,
-                                archiveService.LastBarsWriteSeconds,
-                                archiveService.LastVerifySeconds);
-                            archiveActivity?.SetTag(
-                                "marketdata.partitions",
-                                partitionCount);
-                            try
-                            {
-                                var quality = new DailyQualityService(
-                                    _store,
-                                    _logger,
-                                    _options.QualityReportPath,
-                                    _tradingCalendar);
-                                var qualityReport =
-                                    await quality.BuildAsync(
-                                        nextDay,
-                                        GetArchivePlanSnapshot(),
-                                        stoppingToken);
-                                _metrics.UpdateQuality(
-                                    qualityReport.Coverage);
-                            }
-                            catch (OperationCanceledException)
-                                when (stoppingToken.IsCancellationRequested)
-                            {
-                                throw;
-                            }
-                            catch (Exception exception)
-                            {
-                                _logger.LogWarning(
-                                    exception,
-                                    "数据质量报告生成失败：交易日 {TradingDay}。",
-                                    nextDay);
-                            }
-                        }
-
-                        archivedThrough = nextDay;
-                        await archiveService.WriteArchivedThroughAsync(
+                        _archiveTask = RunArchiveTaskAsync(
+                            archiveService,
                             nextDay,
                             stoppingToken);
-                        if (partitionCount > 0)
-                        {
-                            _health.SetArchivedDay(nextDay);
-                            _logger.LogInformation(
-                                "归档完成：交易日 {TradingDay}，共 {Partitions} 个分区。",
-                                nextDay,
-                                partitionCount);
-                        }
-                        else if (nextDay.DayOfWeek is not (
-                            DayOfWeek.Saturday or DayOfWeek.Sunday))
-                        {
-                            _logger.LogInformation(
-                                "交易日 {TradingDay} 无数据，归档游标推进。",
-                                nextDay);
-                        }
+                    }
+                    else
+                    {
+                        Interlocked.Exchange(ref _archiveInProgress, 0);
                     }
                 }
 
@@ -880,6 +806,18 @@ public sealed class MarketDataWorker : BackgroundService
         finally
         {
             _logger.LogInformation("行情采集服务开始停止……");
+            if (_archiveTask is not null)
+            {
+                try
+                {
+                    await _archiveTask.WaitAsync(TimeSpan.FromSeconds(10));
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogWarning(exception, "等待后台归档停止失败。");
+                }
+            }
+
             Exception? cleanupFailure = null;
             foreach (var controller in _marketControllers)
             {
@@ -978,6 +916,141 @@ public sealed class MarketDataWorker : BackgroundService
                         cleanupFailure);
                 }
             }
+        }
+    }
+
+    private async Task RunArchiveTaskAsync(
+        WorkerArchiveService archiveService,
+        DateOnly nextDay,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            _health.SetArchiveStatus("Running");
+            var partitionCount = 0;
+            if (nextDay.DayOfWeek is (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                _logger.LogInformation(
+                    "跳过周末 {TradingDay}，归档游标推进。",
+                    nextDay);
+            }
+            else
+            {
+                _logger.LogInformation(
+                    "后台归档开始：交易日 {TradingDay}……",
+                    nextDay);
+                using var archiveActivity =
+                    MarketDataDiagnostics.Source.StartActivity("archive-day");
+                archiveActivity?.SetTag(
+                    "marketdata.trading_day",
+                    nextDay.ToString("yyyyMMdd"));
+                var archiveTimer = Stopwatch.StartNew();
+                partitionCount = await archiveService.ArchiveDayAsync(
+                    GetArchivePlanSnapshot(),
+                    nextDay,
+                    cancellationToken);
+                archiveTimer.Stop();
+                _metrics.ArchiveDurationSeconds.Record(
+                    archiveTimer.Elapsed.TotalSeconds,
+                    new KeyValuePair<string, object?>(
+                        "trading.day",
+                        nextDay.ToString("yyyyMMdd")));
+                var peakWorkingSet = Process.GetCurrentProcess().PeakWorkingSet64;
+                _metrics.UpdateArchivePeakWorkingSet(peakWorkingSet);
+                _logger.LogInformation(
+                    "归档观测：交易日 {TradingDay}，耗时 {ElapsedSeconds:F1}s，" +
+                    "分区 {Partitions}，峰值工作集 {PeakWorkingSetMb:F1} MB，" +
+                    "raw读 {RawReadSeconds:F1}s，raw写 {RawWriteSeconds:F1}s，" +
+                    "bars读 {BarsReadSeconds:F1}s，bars写 {BarsWriteSeconds:F1}s，" +
+                    "校验 {VerifySeconds:F1}s。",
+                    nextDay,
+                    archiveTimer.Elapsed.TotalSeconds,
+                    partitionCount,
+                    peakWorkingSet / 1024d / 1024d,
+                    archiveService.LastRawReadSeconds,
+                    archiveService.LastRawWriteSeconds,
+                    archiveService.LastBarsReadSeconds,
+                    archiveService.LastBarsWriteSeconds,
+                    archiveService.LastVerifySeconds);
+                archiveActivity?.SetTag(
+                    "marketdata.partitions",
+                    partitionCount);
+                try
+                {
+                    var quality = new DailyQualityService(
+                        _store,
+                        _logger,
+                        _options.QualityReportPath,
+                        _tradingCalendar);
+                    var qualityReport = await quality.BuildAsync(
+                        nextDay,
+                        GetArchivePlanSnapshot(),
+                        cancellationToken);
+                    _metrics.UpdateQuality(qualityReport.Coverage);
+                }
+                catch (OperationCanceledException)
+                    when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogWarning(
+                        exception,
+                        "数据质量报告生成失败：交易日 {TradingDay}。",
+                        nextDay);
+                }
+            }
+
+            if (partitionCount == 0 && nextDay.DayOfWeek is not (
+                DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                _logger.LogWarning(
+                    "交易日 {TradingDay} 归档无数据；游标不推进，等待下个周期重试。",
+                    nextDay);
+                _health.SetArchiveStatus("Failed", "无数据");
+                Interlocked.Exchange(
+                    ref _archiveRetryAfterTicks,
+                    DateTimeOffset.UtcNow.AddMinutes(5).UtcTicks);
+                return;
+            }
+
+            await archiveService.WriteArchivedThroughAsync(
+                nextDay,
+                cancellationToken);
+            Interlocked.Exchange(
+                ref _archivedThroughDayNumber,
+                nextDay.DayNumber);
+            if (partitionCount > 0)
+            {
+                _health.SetArchivedDay(nextDay);
+                _logger.LogInformation(
+                    "后台归档完成：交易日 {TradingDay}，共 {Partitions} 个分区。",
+                    nextDay,
+                    partitionCount);
+            }
+
+            _health.SetArchiveStatus("Succeeded");
+        }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+            _health.SetArchiveStatus("Cancelled");
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(
+                exception,
+                "后台归档失败：交易日 {TradingDay}；采集继续，游标不推进。",
+                nextDay);
+            _health.SetArchiveStatus("Failed", exception.Message);
+            Interlocked.Exchange(
+                ref _archiveRetryAfterTicks,
+                DateTimeOffset.UtcNow.AddMinutes(5).UtcTicks);
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _archiveInProgress, 0);
         }
     }
 

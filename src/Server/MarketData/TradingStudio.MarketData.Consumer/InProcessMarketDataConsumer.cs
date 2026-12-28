@@ -10,6 +10,8 @@ public sealed class InProcessMarketDataConsumer : IMarketDataConsumer
     private readonly IMinuteBarStore _minuteStore;
     private readonly IDerivedBarStore _derivedStore;
     private readonly IInstrumentStore _instrumentStore;
+    private readonly SemaphoreSlim _legacyReadGate = new(2, 2);
+    private static readonly TimeSpan LegacyReadTimeout = TimeSpan.FromSeconds(10);
 
     public InProcessMarketDataConsumer(
         MarketEventHub hub,
@@ -57,25 +59,52 @@ public sealed class InProcessMarketDataConsumer : IMarketDataConsumer
             throw new ArgumentException("Start must be before end.", nameof(start));
         }
 
-        var result = new List<MarketBar>();
-        var source = resolution == BarResolution.Minute
-            ? _minuteStore.ReadMinuteBarsAsync(
-                instrument,
-                start,
-                end,
-                cancellationToken)
-            : _derivedStore.ReadDerivedBarsAsync(
-                instrument,
-                resolution,
-                start,
-                end,
-                cancellationToken);
-        await foreach (var bar in source.WithCancellation(cancellationToken))
+        if (!await _legacyReadGate.WaitAsync(
+            LegacyReadTimeout,
+            cancellationToken))
         {
-            result.Add(bar);
+            throw new TimeoutException(
+                "旧 K 线查询等待并发许可超时。");
         }
 
-        return result;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken);
+        timeout.CancelAfter(LegacyReadTimeout);
+        try
+        {
+            var result = new List<MarketBar>();
+            var source = resolution == BarResolution.Minute
+                ? _minuteStore.ReadMinuteBarsAsync(
+                    instrument,
+                    start,
+                    end,
+                    timeout.Token)
+                : _derivedStore.ReadDerivedBarsAsync(
+                    instrument,
+                    resolution,
+                    start,
+                    end,
+                    timeout.Token);
+            try
+            {
+                await foreach (var bar in source.WithCancellation(timeout.Token))
+                {
+                    result.Add(bar);
+                }
+            }
+            catch (OperationCanceledException)
+                when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    $"旧 K 线查询超过 {LegacyReadTimeout.TotalSeconds:0} 秒超时。");
+            }
+
+            return result;
+        }
+        finally
+        {
+            _legacyReadGate.Release();
+        }
     }
 
     public ValueTask<IReadOnlyList<MarketInstrument>> GetInstrumentsAsync(

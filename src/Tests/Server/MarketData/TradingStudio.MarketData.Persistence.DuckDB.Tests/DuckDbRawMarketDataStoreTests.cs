@@ -784,10 +784,9 @@ public sealed class DuckDbRawMarketDataStoreTests
     }
 
     [Test]
-    public async Task KnownIssue_ReplayEnumerationBlocksConcurrentRawWrite()
+    public async Task PagedReplayEnumerationDoesNotBlockConcurrentRawWrite()
     {
-        // Stage 1 复现用例：当前 ReplayAsync 在异步枚举期间持续持有 _gate；
-        // MD-01 分页短锁改造后应改为“枚举暂停期间写入仍可完成”，届时更新本用例。
+        // MD-01 分页短锁：Replay 枚举暂停在页间时不再持有 _gate，并发 Raw 写入应可完成。
         var path = Path.Combine(_directory, "replay-gate.duckdb");
         await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
         await store.OpenAsync(CancellationToken.None);
@@ -801,24 +800,22 @@ public sealed class DuckDbRawMarketDataStoreTests
         var writeTask = store
             .WriteRawBatchAsync(new[] { Record(101) }, CancellationToken.None)
             .AsTask();
-        await Task.Delay(200);
-        Assert.That(writeTask.IsCompleted, Is.False);
+        await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(writeTask.IsCompleted, Is.True);
         while (await enumerator.MoveNextAsync())
         {
         }
 
         await enumerator.DisposeAsync();
-        await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.That(
             await store.GetCheckpointAsync(CancellationToken.None),
             Is.EqualTo(101));
     }
 
     [Test]
-    public async Task KnownIssue_GetCheckpointWaitsBehindReplayEnumeration()
+    public async Task PagedReplayEnumerationDoesNotBlockCheckpointQuery()
     {
-        // Stage 1 复现用例：WorkerHealth 主循环的 GetCheckpointAsync 也会等待 _gate；
-        // MD-01 改为读取内存缓存后不再等待数据库锁。
+        // MD-01 分页短锁：Replay 页间不持锁，GetCheckpointAsync 不再等待整个 Replay 枚举。
         var path = Path.Combine(_directory, "checkpoint-gate.duckdb");
         await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
         await store.OpenAsync(CancellationToken.None);
@@ -829,16 +826,14 @@ public sealed class DuckDbRawMarketDataStoreTests
             .GetAsyncEnumerator();
         Assert.That(await enumerator.MoveNextAsync(), Is.True);
         var checkpointTask = store.GetCheckpointAsync(CancellationToken.None).AsTask();
-        await Task.Delay(200);
-        Assert.That(checkpointTask.IsCompleted, Is.False);
+        Assert.That(
+            await checkpointTask.WaitAsync(TimeSpan.FromSeconds(5)),
+            Is.EqualTo(1));
         while (await enumerator.MoveNextAsync())
         {
         }
 
         await enumerator.DisposeAsync();
-        Assert.That(
-            await checkpointTask.WaitAsync(TimeSpan.FromSeconds(5)),
-            Is.EqualTo(1));
     }
 
     [Test]

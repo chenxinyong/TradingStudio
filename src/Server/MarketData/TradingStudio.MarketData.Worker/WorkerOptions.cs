@@ -88,7 +88,7 @@ public sealed class WorkerOptions
     /// 是否在分钟线写入后立即重建派生线。全市场高负载时应关闭，
     /// 收盘后或按需重建。
     /// </summary>
-    public bool LiveDerivedRebuild { get; set; } = true;
+    public bool LiveDerivedRebuild { get; set; } = false;
 
     public int HealthIntervalSeconds { get; set; } = 5;
 

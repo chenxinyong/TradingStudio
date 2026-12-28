@@ -18,13 +18,19 @@ public sealed class DuckDbRawMarketDataStore :
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase
     };
 
+    private const int ReadPageSize = 2_000;
+
     private readonly string _databasePath;
     private readonly string _writerVersion;
     private readonly string _sourceAdapterVersion;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private DuckDBConnection? _connection;
     private long? _lastCheckpointSequence;
+    private long _cachedCheckpointSequence;
     private int _disposed;
+
+    public long LastCheckpointSequence =>
+        Interlocked.Read(ref _cachedCheckpointSequence);
 
     public DuckDbRawMarketDataStore(
         string databasePath,
@@ -137,6 +143,9 @@ public sealed class DuckDbRawMarketDataStore :
                 """,
                 cancellationToken);
             _lastCheckpointSequence = await ReadCheckpointCoreAsync(cancellationToken);
+            Interlocked.Exchange(
+                ref _cachedCheckpointSequence,
+                _lastCheckpointSequence ?? 0);
         }
         finally
         {
@@ -193,6 +202,9 @@ public sealed class DuckDbRawMarketDataStore :
             _lastCheckpointSequence = Math.Max(
                 _lastCheckpointSequence ?? 0,
                 maxSequence);
+            Interlocked.Exchange(
+                ref _cachedCheckpointSequence,
+                _lastCheckpointSequence ?? 0);
         }
         finally
         {
@@ -207,44 +219,71 @@ public sealed class DuckDbRawMarketDataStore :
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await EnsureOpenAsync(cancellationToken);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var offset = 0;
+        while (true)
         {
-            await using var command = _connection!.CreateCommand();
-            command.CommandText =
-                """
-                SELECT payload, schema_version, writer_version, source_adapter_version
-                FROM market_raw_events
-                WHERE instrument_id = $instrument
-                  AND exchange_time >= $start
-                  AND exchange_time < $end
-                ORDER BY exchange_time, event_sequence,
-                    CASE event_kind
-                        WHEN 'Trade' THEN 0
-                        WHEN 'Quote' THEN 1
-                        WHEN 'Depth' THEN 2
-                        WHEN 'InstrumentState' THEN 3
-                    END;
-                """;
-            command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
-            command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
-            command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            var page = new List<(string Payload, int SchemaVersion, string WriterVersion, string AdapterVersion)>();
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                await using var command = _connection!.CreateCommand();
+                command.CommandText =
+                    $"""
+                    SELECT payload, schema_version, writer_version, source_adapter_version
+                    FROM market_raw_events
+                    WHERE instrument_id = $instrument
+                      AND exchange_time >= $start
+                      AND exchange_time < $end
+                    ORDER BY exchange_time, event_sequence,
+                        CASE event_kind
+                            WHEN 'Trade' THEN 0
+                            WHEN 'Quote' THEN 1
+                            WHEN 'Depth' THEN 2
+                            WHEN 'InstrumentState' THEN 3
+                        END
+                    LIMIT {ReadPageSize} OFFSET {offset};
+                    """;
+                command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
+                command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
+                command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    page.Add((
+                        reader.GetString(0),
+                        reader.GetInt32(1),
+                        reader.GetString(2),
+                        reader.GetString(3)));
+                }
+            }
+            finally
+            {
+                _gate.Release();
+            }
+
+            if (page.Count == 0)
+            {
+                yield break;
+            }
+
+            foreach (var row in page)
             {
                 var persisted = JsonSerializer.Deserialize<PersistedEnvelope>(
-                    reader.GetString(0),
+                    row.Payload,
                     SerializerOptions);
                 yield return new RawMarketDataRecord(
                     persisted!.ToEnvelope(),
-                    reader.GetInt32(1),
-                    reader.GetString(2),
-                    reader.GetString(3));
+                    row.SchemaVersion,
+                    row.WriterVersion,
+                    row.AdapterVersion);
             }
-        }
-        finally
-        {
-            _gate.Release();
+
+            if (page.Count < ReadPageSize)
+            {
+                yield break;
+            }
+
+            offset += page.Count;
         }
     }
 
@@ -456,60 +495,83 @@ public sealed class DuckDbRawMarketDataStore :
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await EnsureOpenAsync(cancellationToken);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var offset = 0;
+        while (true)
         {
-            await using var command = _connection!.CreateCommand();
-            command.CommandText =
-                """
-                SELECT trading_day, session_id, start_time, end_time,
-                       open, high, low, close, volume, quote_volume, trade_count,
-                       open_interest, settlement_price, is_complete, is_regular_session,
-                       has_gap, revision, quality, schema_version
-                FROM market_bars_1m
-                WHERE instrument_id = $instrument
-                  AND start_time >= $start
-                  AND start_time < $end
-                ORDER BY start_time;
-                """;
-            command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
-            command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
-            command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            var page = new List<MarketBar>();
+            await _gate.WaitAsync(cancellationToken);
+            try
             {
-                yield return new MarketBar(
-                    instrument,
-                    BarResolution.Minute,
-                    DateOnly.ParseExact(
-                        reader.GetString(0),
-                        "yyyyMMdd",
-                        CultureInfo.InvariantCulture),
-                    reader.IsDBNull(1) ? null : reader.GetString(1),
-                    new DateTimeOffset(
-                        DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc)),
-                    new DateTimeOffset(
-                        DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
-                    reader.GetDecimal(4),
-                    reader.GetDecimal(5),
-                    reader.GetDecimal(6),
-                    reader.GetDecimal(7),
-                    reader.GetDecimal(8),
-                    reader.GetDecimal(9),
-                    reader.GetInt64(10),
-                    reader.IsDBNull(11) ? null : reader.GetDecimal(11),
-                    reader.IsDBNull(12) ? null : reader.GetDecimal(12),
-                    reader.GetBoolean(13),
-                    reader.GetBoolean(14),
-                    reader.GetBoolean(15),
-                    reader.GetInt32(16),
-                    (DataQuality)reader.GetInt32(17),
-                    reader.GetInt32(18));
+                await using var command = _connection!.CreateCommand();
+                command.CommandText =
+                    $"""
+                    SELECT trading_day, session_id, start_time, end_time,
+                           open, high, low, close, volume, quote_volume, trade_count,
+                           open_interest, settlement_price, is_complete, is_regular_session,
+                           has_gap, revision, quality, schema_version
+                    FROM market_bars_1m
+                    WHERE instrument_id = $instrument
+                      AND start_time >= $start
+                      AND start_time < $end
+                    ORDER BY start_time
+                    LIMIT {ReadPageSize} OFFSET {offset};
+                    """;
+                command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
+                command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
+                command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    page.Add(new MarketBar(
+                        instrument,
+                        BarResolution.Minute,
+                        DateOnly.ParseExact(
+                            reader.GetString(0),
+                            "yyyyMMdd",
+                            CultureInfo.InvariantCulture),
+                        reader.IsDBNull(1) ? null : reader.GetString(1),
+                        new DateTimeOffset(
+                            DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc)),
+                        new DateTimeOffset(
+                            DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
+                        reader.GetDecimal(4),
+                        reader.GetDecimal(5),
+                        reader.GetDecimal(6),
+                        reader.GetDecimal(7),
+                        reader.GetDecimal(8),
+                        reader.GetDecimal(9),
+                        reader.GetInt64(10),
+                        reader.IsDBNull(11) ? null : reader.GetDecimal(11),
+                        reader.IsDBNull(12) ? null : reader.GetDecimal(12),
+                        reader.GetBoolean(13),
+                        reader.GetBoolean(14),
+                        reader.GetBoolean(15),
+                        reader.GetInt32(16),
+                        (DataQuality)reader.GetInt32(17),
+                        reader.GetInt32(18)));
+                }
             }
-        }
-        finally
-        {
-            _gate.Release();
+            finally
+            {
+                _gate.Release();
+            }
+
+            if (page.Count == 0)
+            {
+                yield break;
+            }
+
+            foreach (var bar in page)
+            {
+                yield return bar;
+            }
+
+            if (page.Count < ReadPageSize)
+            {
+                yield break;
+            }
+
+            offset += page.Count;
         }
     }
 
@@ -629,62 +691,85 @@ public sealed class DuckDbRawMarketDataStore :
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await EnsureOpenAsync(cancellationToken);
-        await _gate.WaitAsync(cancellationToken);
-        try
+        var offset = 0;
+        while (true)
         {
-            await using var command = _connection!.CreateCommand();
-            command.CommandText =
-                """
-                SELECT trading_day, session_id, start_time, end_time,
-                       open, high, low, close, volume, quote_volume, trade_count,
-                       open_interest, settlement_price, is_complete, is_regular_session,
-                       has_gap, revision, quality, schema_version
-                FROM market_bars_derived
-                WHERE instrument_id = $instrument
-                  AND resolution = $resolution
-                  AND start_time >= $start
-                  AND start_time < $end
-                ORDER BY start_time;
-                """;
-            command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
-            command.Parameters.Add(new DuckDBParameter("resolution", resolution.ToString()));
-            command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
-            command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
-            await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            while (await reader.ReadAsync(cancellationToken))
+            var page = new List<MarketBar>();
+            await _gate.WaitAsync(cancellationToken);
+            try
             {
-                yield return new MarketBar(
-                    instrument,
-                    resolution,
-                    DateOnly.ParseExact(
-                        reader.GetString(0),
-                        "yyyyMMdd",
-                        CultureInfo.InvariantCulture),
-                    reader.IsDBNull(1) ? null : reader.GetString(1),
-                    new DateTimeOffset(
-                        DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc)),
-                    new DateTimeOffset(
-                        DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
-                    reader.GetDecimal(4),
-                    reader.GetDecimal(5),
-                    reader.GetDecimal(6),
-                    reader.GetDecimal(7),
-                    reader.GetDecimal(8),
-                    reader.GetDecimal(9),
-                    reader.GetInt64(10),
-                    reader.IsDBNull(11) ? null : reader.GetDecimal(11),
-                    reader.IsDBNull(12) ? null : reader.GetDecimal(12),
-                    reader.GetBoolean(13),
-                    reader.GetBoolean(14),
-                    reader.GetBoolean(15),
-                    reader.GetInt32(16),
-                    (DataQuality)reader.GetInt32(17),
-                    reader.GetInt32(18));
+                await using var command = _connection!.CreateCommand();
+                command.CommandText =
+                    $"""
+                    SELECT trading_day, session_id, start_time, end_time,
+                           open, high, low, close, volume, quote_volume, trade_count,
+                           open_interest, settlement_price, is_complete, is_regular_session,
+                           has_gap, revision, quality, schema_version
+                    FROM market_bars_derived
+                    WHERE instrument_id = $instrument
+                      AND resolution = $resolution
+                      AND start_time >= $start
+                      AND start_time < $end
+                    ORDER BY start_time
+                    LIMIT {ReadPageSize} OFFSET {offset};
+                    """;
+                command.Parameters.Add(new DuckDBParameter("instrument", instrument.Value));
+                command.Parameters.Add(new DuckDBParameter("resolution", resolution.ToString()));
+                command.Parameters.Add(new DuckDBParameter("start", start.UtcDateTime));
+                command.Parameters.Add(new DuckDBParameter("end", end.UtcDateTime));
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    page.Add(new MarketBar(
+                        instrument,
+                        resolution,
+                        DateOnly.ParseExact(
+                            reader.GetString(0),
+                            "yyyyMMdd",
+                            CultureInfo.InvariantCulture),
+                        reader.IsDBNull(1) ? null : reader.GetString(1),
+                        new DateTimeOffset(
+                            DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc)),
+                        new DateTimeOffset(
+                            DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc)),
+                        reader.GetDecimal(4),
+                        reader.GetDecimal(5),
+                        reader.GetDecimal(6),
+                        reader.GetDecimal(7),
+                        reader.GetDecimal(8),
+                        reader.GetDecimal(9),
+                        reader.GetInt64(10),
+                        reader.IsDBNull(11) ? null : reader.GetDecimal(11),
+                        reader.IsDBNull(12) ? null : reader.GetDecimal(12),
+                        reader.GetBoolean(13),
+                        reader.GetBoolean(14),
+                        reader.GetBoolean(15),
+                        reader.GetInt32(16),
+                        (DataQuality)reader.GetInt32(17),
+                        reader.GetInt32(18)));
+                }
             }
-        }
-        finally
-        {
-            _gate.Release();
+            finally
+            {
+                _gate.Release();
+            }
+
+            if (page.Count == 0)
+            {
+                yield break;
+            }
+
+            foreach (var bar in page)
+            {
+                yield return bar;
+            }
+
+            if (page.Count < ReadPageSize)
+            {
+                yield break;
+            }
+
+            offset += page.Count;
         }
     }
 

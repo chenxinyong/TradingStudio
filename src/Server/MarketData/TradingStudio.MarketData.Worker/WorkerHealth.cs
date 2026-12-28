@@ -32,6 +32,8 @@ public sealed class WorkerHealth
     private long _routerErrors;
     private long _rawLastCommitTicks;
     private long _barLastCommitTicks;
+    private string _archiveState = "Idle";
+    private string? _archiveLastError;
     private int _lastArchivedDayNumber;
     private string? _connectionReason;
     private readonly ConcurrentDictionary<int, SessionConnectionState> _shardStates = new();
@@ -77,6 +79,12 @@ public sealed class WorkerHealth
     public void SetFailure(Exception failure)
     {
         Interlocked.Exchange(ref _failure, failure);
+    }
+
+    public void SetArchiveStatus(string state, string? error = null)
+    {
+        Volatile.Write(ref _archiveState, state);
+        Volatile.Write(ref _archiveLastError, error);
     }
 
     public void SetObservability(
@@ -271,6 +279,14 @@ public sealed class WorkerHealth
             degradedReasons.Add("staleBar");
         }
 
+        if (string.Equals(
+            Volatile.Read(ref _archiveState),
+            "Failed",
+            StringComparison.Ordinal))
+        {
+            degradedReasons.Add("archiveFailed");
+        }
+
         var payload = new
         {
             state = ((SessionConnectionState)Volatile.Read(ref _state)).ToString(),
@@ -301,6 +317,8 @@ public sealed class WorkerHealth
                 Interlocked.Read(ref _rawLastCommitTicks)),
             barLastCommitAt = ToDateTimeOffset(
                 Interlocked.Read(ref _barLastCommitTicks)),
+            archiveState = Volatile.Read(ref _archiveState),
+            archiveLastError = Volatile.Read(ref _archiveLastError),
             connectionReason = Volatile.Read(ref _connectionReason),
             lastTickAt = ToDateTimeOffset(lastTickTicks),
             lastTickAgeSeconds = lastTickTicks == DateTimeOffset.MinValue.Ticks
