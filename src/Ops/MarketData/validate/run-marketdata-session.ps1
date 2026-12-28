@@ -339,18 +339,18 @@ function Get-QualityResult {
 
 function Get-LogCount {
     param([string]$Pattern)
-    if (-not (Test-Path $logPath)) {
+    $logDirectory = Join-Path $Root "logs\marketdata"
+    if (-not (Test-Path $logDirectory)) {
         return 0
     }
-    return @(
-        Get-ChildItem (Join-Path $Root "logs\marketdata") `
-            -Filter "*.log" `
-            -File `
-            -ErrorAction SilentlyContinue |
+    $count = 0
+    Get-ChildItem $logDirectory -Filter "*.log" -File -ErrorAction SilentlyContinue |
         ForEach-Object {
-            Select-String -Path $_.FullName -Pattern $Pattern
+            # 显式按 UTF-8 读取，避免 Windows PowerShell 5.1 默认按 ANSI 解码导致中文匹配失效。
+            $text = [System.IO.File]::ReadAllText($_.FullName, [System.Text.Encoding]::UTF8)
+            $count += [regex]::Matches($text, $Pattern).Count
         }
-    ).Count
+    return $count
 }
 
 function Get-EvidenceValue {
@@ -393,7 +393,8 @@ function Write-SessionReport {
     } else {
         $null
     }
-    $loginTimeouts = Get-LogCount "MD 登录超时"
+    # 只统计断开行，避免重连完成行对同一次超时重复计数。
+    $loginTimeouts = Get-LogCount "已断开.*MD 登录超时"
     [double]$barsTotalValue = 0
     [double]$barsGapValue = 0
     $barsGapRatio = $null
