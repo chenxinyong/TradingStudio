@@ -267,9 +267,9 @@ public sealed class WorkerRecoveryArchiveTests
     }
 
     [Test]
-    public async Task KnownIssue_RouterThrowsWhenRawQueueIsFull()
+    public async Task RouterIsolatesRawQueueFullWithoutThrowing()
     {
-        // Stage 1 复现用例：Raw 队列满时 Router.Route 抛 IOException（当前会冒泡到分片重连）。
+        // MD-03：Raw 队列满时 Router 不抛异常/不触发分片重连，记录丢弃计数并由缺口超时兜底。
         var (catalog, plan) = CreatePlan();
         var store = new BlockingRawStore();
         await using var rawWriter = new RawMarketDataWriter(
@@ -302,13 +302,14 @@ public sealed class WorkerRecoveryArchiveTests
                             100_000m).Event);
                     }
                 },
-                Throws.InstanceOf<IOException>());
+                Throws.Nothing);
         }
         finally
         {
             store.Release.TrySetResult();
         }
 
+        Assert.That(router.RawQueueDrops, Is.GreaterThan(0));
         Assert.That(rawWriter.GetMetrics().Dropped, Is.GreaterThan(0));
     }
 

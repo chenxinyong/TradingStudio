@@ -52,6 +52,8 @@ public sealed class MarketDataWorker : BackgroundService
     private long _ctpDroppedTotal;
     private long _lastHubDropped;
     private long _lastRouterErrors;
+    private long _lastRouterRawDrops;
+    private long _lastRouterBarDrops;
     private int _archiveInProgress;
     private int _archivedThroughDayNumber;
     private long _archiveRetryAfterTicks;
@@ -567,8 +569,6 @@ public sealed class MarketDataWorker : BackgroundService
                         _logger,
                         metrics.Dropped,
                         barMetrics.Dropped);
-                    throw new IOException(
-                        "行情队列发生丢弃。");
                 }
 
                 UpdateCounter(
@@ -608,6 +608,17 @@ public sealed class MarketDataWorker : BackgroundService
                     _metrics.RouterErrors,
                     routerErrors,
                     ref _lastRouterErrors);
+                if (_router is not null)
+                {
+                    UpdateCounter(
+                        _metrics.RawDropped,
+                        _router.RawQueueDrops,
+                        ref _lastRouterRawDrops);
+                    UpdateCounter(
+                        _metrics.BarsDropped,
+                        _router.BarQueueDrops,
+                        ref _lastRouterBarDrops);
+                }
                 _health.SetObservability(
                     ctpObservability.DroppedTotal,
                     ctpObservability.QueueDepth,
@@ -1105,6 +1116,30 @@ public sealed class MarketDataWorker : BackgroundService
             {
                 _metrics.CtpTicksDropped.Add(droppedDelta, shardTag);
                 _ctpDroppedTotal += droppedDelta;
+                var gapDetails =
+                    $"shard={pair.Key}, droppedDelta={droppedDelta}, " +
+                    $"queueDepth={metrics.QueueDepth}, peak={metrics.PeakQueueDepth}";
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _store.RecordGapAsync(
+                            new RawMarketDataGap(
+                                null,
+                                null,
+                                "Ingest",
+                                "CtpQueueFull",
+                                DateTimeOffset.UtcNow,
+                                gapDetails),
+                            CancellationToken.None);
+                    }
+                    catch (Exception exception)
+                    {
+                        _logger.LogWarning(
+                            exception,
+                            "写入 CTP 队列丢弃缺口记录失败。");
+                    }
+                });
                 var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
                 if (!_lastCtpDropLogTicks.TryGetValue(pair.Key, out var lastLog) ||
                     nowTicks - lastLog >= TimeSpan.FromSeconds(10).Ticks)

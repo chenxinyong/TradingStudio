@@ -158,6 +158,7 @@ public sealed class WorkerHealth
         IsConnected &&
         Volatile.Read(ref _failure) is null &&
         Interlocked.Read(ref _dropped) == 0 &&
+        Interlocked.Read(ref _ctpDropped) == 0 &&
         Volatile.Read(ref _activeSubscriptions) >=
             Volatile.Read(ref _desiredSubscriptions) &&
         (Volatile.Read(ref _inSession) == 0 ||
@@ -261,6 +262,11 @@ public sealed class WorkerHealth
         if (Interlocked.Read(ref _dropped) != 0)
         {
             degradedReasons.Add("dropped");
+        }
+
+        if (Interlocked.Read(ref _ctpDropped) != 0)
+        {
+            degradedReasons.Add("ctpDropped");
         }
 
         if (Volatile.Read(ref _activeSubscriptions) <

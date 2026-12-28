@@ -221,6 +221,46 @@ public sealed class DuckDbRawMarketDataStore :
         }
     }
 
+    public async ValueTask RecordGapAsync(
+        RawMarketDataGap gap,
+        CancellationToken cancellationToken)
+    {
+        await EnsureOpenAsync(cancellationToken);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var command = _connection!.CreateCommand();
+            command.CommandText =
+                """
+                INSERT OR REPLACE INTO market_data_gaps
+                    (gap_id, sequence, instrument_id, stage, reason, detected_at, details)
+                VALUES ($gap_id, $sequence, $instrument_id, $stage, $reason, $detected_at, $details);
+                """;
+            command.Parameters.Add(new DuckDBParameter(
+                "gap_id",
+                Guid.NewGuid().ToString("N")));
+            command.Parameters.Add(new DuckDBParameter(
+                "sequence",
+                (object?)gap.Sequence ?? DBNull.Value));
+            command.Parameters.Add(new DuckDBParameter(
+                "instrument_id",
+                (object?)gap.Instrument?.Value ?? DBNull.Value));
+            command.Parameters.Add(new DuckDBParameter("stage", gap.Stage));
+            command.Parameters.Add(new DuckDBParameter("reason", gap.Reason));
+            command.Parameters.Add(new DuckDBParameter(
+                "detected_at",
+                gap.DetectedAt.UtcDateTime));
+            command.Parameters.Add(new DuckDBParameter(
+                "details",
+                (object?)gap.Details ?? DBNull.Value));
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     public async ValueTask WriteSnapshotBatchAsync(
         RawSnapshotWriteBatch batch,
         CancellationToken cancellationToken)

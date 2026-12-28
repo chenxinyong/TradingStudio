@@ -13,6 +13,8 @@ public sealed class WorkerEventRouter
     private readonly MinuteBarAggregator _aggregator;
     private readonly object _aggregationGate = new();
     private long _aggregationErrors;
+    private long _rawQueueDrops;
+    private long _barQueueDrops;
 
     public WorkerEventRouter(
         RawMarketDataWriter rawWriter,
@@ -33,8 +35,9 @@ public sealed class WorkerEventRouter
     {
         if (!_rawWriter.TryWrite(marketEvent))
         {
-            throw new IOException(
-                "Raw 行情写入器拒绝了事件。");
+            // MD-03 回退策略：Raw 队列满时不抛异常、不触发分片重连；
+            // 丢弃由 RawWriter 计数/健康降级，缺失序列由 MD-02 缺口超时记录。
+            Interlocked.Increment(ref _rawQueueDrops);
         }
 
         _eventHub.Publish(marketEvent);
@@ -49,10 +52,10 @@ public sealed class WorkerEventRouter
                 }
             }
         }
-        catch
+        catch (Exception)
         {
+            // 单合约/单事件聚合异常隔离：记录计数，不冒泡触发整分片重连。
             Interlocked.Increment(ref _aggregationErrors);
-            throw;
         }
     }
 
@@ -61,6 +64,10 @@ public sealed class WorkerEventRouter
     public long DroppedConsumerEvents => _eventHub.GetMetrics().Dropped;
 
     public long AggregationErrors => Interlocked.Read(ref _aggregationErrors);
+
+    public long RawQueueDrops => Interlocked.Read(ref _rawQueueDrops);
+
+    public long BarQueueDrops => Interlocked.Read(ref _barQueueDrops);
 
     public void ResetCumulativeBaseline(InstrumentId instrument)
     {
@@ -85,8 +92,7 @@ public sealed class WorkerEventRouter
     {
         if (bar.HasValue && !_barWriter.TryWrite(bar.Value))
         {
-            throw new IOException(
-                "分钟线写入器拒绝了 K 线。");
+            Interlocked.Increment(ref _barQueueDrops);
         }
     }
 }

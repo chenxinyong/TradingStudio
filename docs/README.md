@@ -62,6 +62,7 @@
 - [MarketData Phase 1 Stage 1 最小埋点与失败复现报告](reviews/MarketData_Stage1_最小埋点与失败复现报告.md)
 - [MarketData Phase 1 Stage 2 MD-01 读写隔离与健康循环解耦报告](reviews/MarketData_Stage2_MD-01_读写隔离与健康循环解耦报告.md)
 - [MarketData Phase 1 Stage 3 MD-02 快照完整性与连续 Checkpoint 报告](reviews/MarketData_Stage3_MD-02_快照完整性与连续Checkpoint报告.md)
+- [MarketData Phase 1 Stage 4 MD-03 队列溢出与错误隔离报告](reviews/MarketData_Stage4_MD-03_队列溢出与错误隔离报告.md)
 
 ## 客户端
 
