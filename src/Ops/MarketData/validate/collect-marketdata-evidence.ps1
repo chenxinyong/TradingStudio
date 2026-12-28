@@ -100,7 +100,19 @@ $metricNames = @(
     "marketdata_push_batches_total",
     "marketdata_push_ticks_total",
     "marketdata_push_dropped_total",
-    "marketdata_process_start_time"
+    "marketdata_process_start_time",
+    "marketdata_ctp_ticks_received_total",
+    "marketdata_ctp_ticks_queued_total",
+    "marketdata_ctp_ticks_dropped_total",
+    "marketdata_ctp_queue_depth",
+    "marketdata_ctp_queue_peak",
+    "marketdata_raw_queue_peak",
+    "marketdata_bars_queue_peak",
+    "marketdata_raw_batch_failed_total",
+    "marketdata_bars_batch_failed_total",
+    "marketdata_hub_dropped_total",
+    "marketdata_router_errors_total",
+    "marketdata_archive_peak_working_set_bytes"
 )
 
 function Get-MetricValue {
@@ -206,6 +218,20 @@ function Write-Summary {
     else {
         0
     }
+    function Format-TotalDisplay {
+        param([string]$Field, $Value)
+        $observed = @($samples | Where-Object { $null -ne $_.$Field }).Count
+        if ($observed -eq 0) {
+            return "missing"
+        }
+        return [string]$Value
+    }
+    $ticksDisplay = Format-TotalDisplay "Ticks" $totalTicks
+    $rejectedDisplay = Format-TotalDisplay "Rejected" $totalRejected
+    $reconnectsDisplay = Format-TotalDisplay "Reconnects" $totalReconnects
+    $rawDroppedDisplay = Format-TotalDisplay "RawDropped" $totalRawDropped
+    $barsDroppedDisplay = Format-TotalDisplay "BarsDropped" $totalBarsDropped
+    $pushDroppedDisplay = Format-TotalDisplay "PushDropped" $totalPushDropped
 
     $degradedReasons = New-Object System.Collections.Generic.List[string]
     if ($samples.Count -gt 0 -and $healthy -gt 0 -and
@@ -218,18 +244,21 @@ function Write-Summary {
             "reconnects $totalReconnects exceed $MaxReconnects")
     }
 
+    $dataLoss = ($totalRejected -gt 0 -or
+        $totalRawDropped -gt 0 -or
+        $totalBarsDropped -gt 0 -or
+        $totalPushDropped -gt 0)
     $result = "PASS"
     if ($samples.Count -eq 0 -or $healthy -eq 0) {
         $result = "FAIL"
     }
+    elseif ($dataLoss) {
+        $result = "FAIL_DATA_LOSS"
+    }
     elseif ($totalTicks -le 0) {
         $result = "WARN_NO_TICKS"
     }
-    elseif ($totalRejected -gt 0 -or
-            $totalRawDropped -gt 0 -or
-            $totalBarsDropped -gt 0 -or
-            $totalPushDropped -gt 0 -or
-            $degradedReasons.Count -gt 0) {
+    elseif ($degradedReasons.Count -gt 0) {
         $result = "WARN"
     }
     elseif ($null -eq $last -or $last.HealthCode -ne 200) {
@@ -263,6 +292,25 @@ function Write-Summary {
         $segmentRows.Add("| - | - | - | - | - | - | - | - | - | - |")
     }
 
+    $availabilityFields = @(
+        "Ticks", "Rejected", "Reconnects", "RawWritten", "RawDropped",
+        "BarsWritten", "BarsDropped", "PushDropped", "RawQueueDepth",
+        "BarsQueueDepth", "ProcessStartTime", "CtpDropped", "CtpQueueDepth",
+        "CtpQueuePeak", "RawQueuePeak", "BarsQueuePeak", "RawBatchFailed",
+        "BarsBatchFailed", "HubDropped", "RouterErrors", "ArchivePeakWorkingSetBytes"
+    )
+    $availabilityRows = New-Object System.Collections.Generic.List[string]
+    foreach ($field in $availabilityFields) {
+        $present = @($samples | Where-Object { $null -ne $_.$field }).Count
+        $missing = $samples.Count - $present
+        $presentText = if ($present -eq 0) { "missing" } else { [string]$present }
+        $missingText = if ($missing -eq 0) { "0" } else { [string]$missing }
+        $availabilityRows.Add(("| {0} | {1} | {2} |" -f $field, $presentText, $missingText))
+    }
+    if ($availabilityRows.Count -eq 0) {
+        $availabilityRows.Add("| - | - | - |")
+    }
+
     $summary = @"
 # MarketData Evidence Summary
 
@@ -276,18 +324,28 @@ function Write-Summary {
 - Restarts detected: $restartCount
 - Total ticks: $totalTicks
 - Degraded checks: $(if ($degradedReasons.Count -gt 0) { $degradedReasons -join "; " } else { "none" })
+- Thresholds: MinHealthUptimePercent=$MinHealthUptimePercent, MaxReconnects=$MaxReconnects
+- Data loss detected: $dataLoss
 - Result: $result
 
 ## Totals
 
 | Metric | Delta |
 | --- | ---: |
-| Ticks | $totalTicks |
-| Rejected | $totalRejected |
-| Reconnects | $totalReconnects |
-| RawDropped | $totalRawDropped |
-| BarsDropped | $totalBarsDropped |
-| PushDropped | $totalPushDropped |
+| Ticks | $ticksDisplay |
+| Rejected | $rejectedDisplay |
+| Reconnects | $reconnectsDisplay |
+| RawDropped | $rawDroppedDisplay |
+| BarsDropped | $barsDroppedDisplay |
+| PushDropped | $pushDroppedDisplay |
+
+## Metric availability
+
+> 0 与缺失分别表示：数值 0 表示指标已出现且计数为零；`missing` 表示采集期间从未观测到该指标（不再按 0 处理）。
+
+| Metric | Present samples | Missing samples |
+| --- | ---: | ---: |
+$($availabilityRows -join "`n")
 
 ## Segments
 
@@ -299,6 +357,8 @@ $($segmentRows -join "`n")
 
 - PASS requires healthy samples, increasing ticks, no rejected/dropped deltas,
   health uptime >= MinHealthUptimePercent, and reconnects <= MaxReconnects.
+- FAIL_DATA_LOSS means Rejected/RawDropped/BarsDropped/PushDropped > 0; data loss
+  is never downgraded to PASS_WITH_WARNINGS.
 - WARN_NO_TICKS is expected outside trading sessions or before the first tick.
 - A new segment starts when process start time changes or a cumulative counter decreases.
 - With -AllowUnreachableAtEnd, a healthy session that ends while the Worker is stopped yields PASS_EXPECTED_STOP.
@@ -383,6 +443,18 @@ try {
             PushTicks = $values["marketdata_push_ticks_total"]
             PushDropped = $values["marketdata_push_dropped_total"]
             ProcessStartTime = $values["marketdata_process_start_time"]
+            CtpReceived = $values["marketdata_ctp_ticks_received_total"]
+            CtpQueued = $values["marketdata_ctp_ticks_queued_total"]
+            CtpDropped = $values["marketdata_ctp_ticks_dropped_total"]
+            CtpQueueDepth = $values["marketdata_ctp_queue_depth"]
+            CtpQueuePeak = $values["marketdata_ctp_queue_peak"]
+            RawQueuePeak = $values["marketdata_raw_queue_peak"]
+            BarsQueuePeak = $values["marketdata_bars_queue_peak"]
+            RawBatchFailed = $values["marketdata_raw_batch_failed_total"]
+            BarsBatchFailed = $values["marketdata_bars_batch_failed_total"]
+            HubDropped = $values["marketdata_hub_dropped_total"]
+            RouterErrors = $values["marketdata_router_errors_total"]
+            ArchivePeakWorkingSetBytes = $values["marketdata_archive_peak_working_set_bytes"]
         }
 
         $hasMetrics = $false

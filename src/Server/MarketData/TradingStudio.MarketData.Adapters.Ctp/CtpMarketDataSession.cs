@@ -61,6 +61,9 @@ public sealed class CtpMarketDataSession : IMarketDataSession
         _rejectedSnapshot = rejectedSnapshot;
     }
 
+    public CtpMdMetrics GetMetrics() =>
+        _session.GetMetrics(_normalizer.Normalized, _normalizer.Rejected);
+
     public async ValueTask ConnectAsync(CancellationToken cancellationToken) =>
         await _session.ConnectAsync(cancellationToken);
 

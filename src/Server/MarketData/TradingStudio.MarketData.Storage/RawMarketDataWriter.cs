@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using TradingStudio.MarketData.Abstractions;
 using TradingStudio.MarketData.Core;
@@ -19,6 +20,12 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
     private long _written;
     private long _dropped;
     private long _batches;
+    private long _failedBatches;
+    private int _peakQueueDepth;
+    private long _lastCommitTicks;
+    private long _totalCommitTicks;
+    private long _lastCommitAtTicks;
+    private readonly Action<double, bool>? _batchCompleted;
     private int _pending;
     private readonly int _queueCapacity;
     private Exception? _failure;
@@ -31,9 +38,11 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         int queueCapacity = 100_000,
         int batchSize = 2_000,
         TimeSpan? flushInterval = null,
-        bool disposeStore = true)
+        bool disposeStore = true,
+        Action<double, bool>? batchCompleted = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _batchCompleted = batchCompleted;
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceAdapterVersion);
         if (queueCapacity <= 0 || batchSize <= 0)
         {
@@ -68,6 +77,7 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
         if (pending <= _queueCapacity && _queue.Writer.TryWrite(marketEvent))
         {
             Interlocked.Increment(ref _enqueued);
+            UpdatePeakQueueDepth(_queue.Reader.Count);
             return true;
         }
 
@@ -83,7 +93,17 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
             Interlocked.Read(ref _dropped),
             Interlocked.Read(ref _batches),
             _queue.Reader.Count,
-            Volatile.Read(ref _failure));
+            Volatile.Read(ref _failure))
+        {
+            PeakQueueDepth = Volatile.Read(ref _peakQueueDepth),
+            FailedBatches = Interlocked.Read(ref _failedBatches),
+            LastCommitMilliseconds = Interlocked.Read(ref _lastCommitTicks) / 1000d,
+            TotalCommitMilliseconds = Interlocked.Read(ref _totalCommitTicks) / 1000d,
+            LastCommitAt = Interlocked.Read(ref _lastCommitAtTicks) is var ticks &&
+                ticks > 0
+                    ? new DateTimeOffset(ticks, TimeSpan.Zero)
+                    : null
+        };
 
     public async ValueTask DisposeAsync()
     {
@@ -183,10 +203,49 @@ public sealed class RawMarketDataWriter : IAsyncDisposable
             return;
         }
 
-        await _store.WriteRawBatchAsync(batch.ToArray(), _shutdown.Token);
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await _store.WriteRawBatchAsync(batch.ToArray(), _shutdown.Token);
+        }
+        catch
+        {
+            RecordBatchResult(started, succeeded: false);
+            Interlocked.Increment(ref _failedBatches);
+            throw;
+        }
+
         Interlocked.Add(ref _written, batch.Count);
         Interlocked.Increment(ref _batches);
+        RecordBatchResult(started, succeeded: true);
         batch.Clear();
+    }
+
+    private void RecordBatchResult(long started, bool succeeded)
+    {
+        var elapsedTicks = Stopwatch.GetElapsedTime(started).Ticks;
+        Interlocked.Exchange(ref _lastCommitTicks, elapsedTicks / 10);
+        Interlocked.Add(ref _totalCommitTicks, elapsedTicks / 10);
+        Interlocked.Exchange(ref _lastCommitAtTicks, DateTimeOffset.UtcNow.UtcTicks);
+        _batchCompleted?.Invoke(elapsedTicks / (double)TimeSpan.TicksPerSecond, succeeded);
+    }
+
+    private void UpdatePeakQueueDepth(int depth)
+    {
+        var current = Volatile.Read(ref _peakQueueDepth);
+        while (depth > current)
+        {
+            var observed = Interlocked.CompareExchange(
+                ref _peakQueueDepth,
+                depth,
+                current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
+        }
     }
 
     private RawMarketDataRecord ToRecord(MarketDataEnvelope marketEvent) =>

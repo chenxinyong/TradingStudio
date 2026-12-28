@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using TradingStudio.MarketData.Abstractions;
 using TradingStudio.MarketData.Archive.Parquet;
@@ -24,6 +25,11 @@ public sealed class WorkerArchiveService
     private readonly ParquetArchive _archive;
     private readonly string? _statePath;
     private readonly ITradingCalendar? _tradingCalendar;
+    private double _rawReadSeconds;
+    private double _rawWriteSeconds;
+    private double _barsReadSeconds;
+    private double _barsWriteSeconds;
+    private double _verifySeconds;
 
     public WorkerArchiveService(
         IRawMarketDataStore rawStore,
@@ -40,6 +46,16 @@ public sealed class WorkerArchiveService
         _statePath = statePath;
         _tradingCalendar = tradingCalendar;
     }
+
+    public double LastRawReadSeconds => _rawReadSeconds;
+
+    public double LastRawWriteSeconds => _rawWriteSeconds;
+
+    public double LastBarsReadSeconds => _barsReadSeconds;
+
+    public double LastBarsWriteSeconds => _barsWriteSeconds;
+
+    public double LastVerifySeconds => _verifySeconds;
 
     public async ValueTask<DateOnly?> ReadArchivedThroughAsync(
         CancellationToken cancellationToken)
@@ -91,6 +107,11 @@ public sealed class WorkerArchiveService
         DateOnly tradingDay,
         CancellationToken cancellationToken)
     {
+        _rawReadSeconds = 0;
+        _rawWriteSeconds = 0;
+        _barsReadSeconds = 0;
+        _barsWriteSeconds = 0;
+        _verifySeconds = 0;
         var partitions = 0;
         var entries = new List<ParquetArchiveEntry>();
         foreach (var item in plan)
@@ -108,6 +129,7 @@ public sealed class WorkerArchiveService
             }
 
             var raw = new List<RawMarketDataRecord>();
+            var started = Stopwatch.GetTimestamp();
             await foreach (var record in _rawStore.ReplayAsync(
                 item.Definition.Id,
                 start,
@@ -117,16 +139,21 @@ public sealed class WorkerArchiveService
                 raw.Add(record);
             }
 
+            _rawReadSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
+
             if (raw.Count > 0)
             {
+                started = Stopwatch.GetTimestamp();
                 entries.Add(await _archive.WriteRawAsync(
                     tradingDay,
                     raw,
                     cancellationToken));
+                _rawWriteSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
                 partitions++;
             }
 
             var bars = new List<MarketBar>();
+            started = Stopwatch.GetTimestamp();
             await foreach (var bar in _minuteStore.ReadMinuteBarsAsync(
                 item.Definition.Id,
                 start,
@@ -150,13 +177,18 @@ public sealed class WorkerArchiveService
                 }
             }
 
+            _barsReadSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
+
+            started = Stopwatch.GetTimestamp();
             var barEntries = await _archive.WriteBarsAsync(
                 bars,
                 cancellationToken);
+            _barsWriteSeconds += Stopwatch.GetElapsedTime(started).TotalSeconds;
             entries.AddRange(barEntries);
             partitions += barEntries.Count;
         }
 
+        var verifyStarted = Stopwatch.GetTimestamp();
         foreach (var entry in entries)
         {
             if (!await _archive.VerifyEntryAsync(
@@ -167,6 +199,8 @@ public sealed class WorkerArchiveService
                     $"归档校验失败：{entry.RelativePath}（交易日 {tradingDay:yyyy-MM-dd}）。");
             }
         }
+
+        _verifySeconds = Stopwatch.GetElapsedTime(verifyStarted).TotalSeconds;
 
         return partitions;
     }

@@ -23,6 +23,15 @@ public sealed class WorkerHealth
     private long _lastBarTicks = DateTimeOffset.MinValue.Ticks;
     private long _reconnects;
     private long _rejectedSnapshots;
+    private long _ctpDropped;
+    private long _ctpQueueDepth;
+    private long _ctpQueuePeak;
+    private int _rawQueuePeak;
+    private int _barQueuePeak;
+    private long _hubDropped;
+    private long _routerErrors;
+    private long _rawLastCommitTicks;
+    private long _barLastCommitTicks;
     private int _lastArchivedDayNumber;
     private string? _connectionReason;
     private readonly ConcurrentDictionary<int, SessionConnectionState> _shardStates = new();
@@ -68,6 +77,32 @@ public sealed class WorkerHealth
     public void SetFailure(Exception failure)
     {
         Interlocked.Exchange(ref _failure, failure);
+    }
+
+    public void SetObservability(
+        long ctpDropped,
+        long ctpQueueDepth,
+        long ctpQueuePeak,
+        int rawQueuePeak,
+        int barQueuePeak,
+        long hubDropped,
+        long routerErrors,
+        DateTimeOffset? rawLastCommitAt = null,
+        DateTimeOffset? barLastCommitAt = null)
+    {
+        Interlocked.Exchange(ref _ctpDropped, ctpDropped);
+        Interlocked.Exchange(ref _ctpQueueDepth, ctpQueueDepth);
+        Interlocked.Exchange(ref _ctpQueuePeak, ctpQueuePeak);
+        Interlocked.Exchange(ref _rawQueuePeak, rawQueuePeak);
+        Interlocked.Exchange(ref _barQueuePeak, barQueuePeak);
+        Interlocked.Exchange(ref _hubDropped, hubDropped);
+        Interlocked.Exchange(ref _routerErrors, routerErrors);
+        Interlocked.Exchange(
+            ref _rawLastCommitTicks,
+            rawLastCommitAt?.UtcTicks ?? 0);
+        Interlocked.Exchange(
+            ref _barLastCommitTicks,
+            barLastCommitAt?.UtcTicks ?? 0);
     }
 
     public void SetPipeline(
@@ -255,6 +290,17 @@ public sealed class WorkerHealth
             barQueueDepth = Volatile.Read(ref _barQueueDepth),
             reconnects = Interlocked.Read(ref _reconnects),
             rejectedSnapshots = Interlocked.Read(ref _rejectedSnapshots),
+            ctpDropped = Interlocked.Read(ref _ctpDropped),
+            ctpQueueDepth = Interlocked.Read(ref _ctpQueueDepth),
+            ctpQueuePeak = Interlocked.Read(ref _ctpQueuePeak),
+            rawQueuePeak = Volatile.Read(ref _rawQueuePeak),
+            barQueuePeak = Volatile.Read(ref _barQueuePeak),
+            hubDropped = Interlocked.Read(ref _hubDropped),
+            routerErrors = Interlocked.Read(ref _routerErrors),
+            rawLastCommitAt = ToDateTimeOffset(
+                Interlocked.Read(ref _rawLastCommitTicks)),
+            barLastCommitAt = ToDateTimeOffset(
+                Interlocked.Read(ref _barLastCommitTicks)),
             connectionReason = Volatile.Read(ref _connectionReason),
             lastTickAt = ToDateTimeOffset(lastTickTicks),
             lastTickAgeSeconds = lastTickTicks == DateTimeOffset.MinValue.Ticks
@@ -299,7 +345,7 @@ public sealed class WorkerHealth
     }
 
     private static DateTimeOffset? ToDateTimeOffset(long ticks) =>
-        ticks == DateTimeOffset.MinValue.Ticks
+        ticks <= 0
             ? null
             : new DateTimeOffset(ticks, TimeSpan.Zero);
 

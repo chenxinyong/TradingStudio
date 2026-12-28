@@ -12,6 +12,7 @@ public sealed class WorkerEventRouter
     private readonly MarketEventHub _eventHub;
     private readonly MinuteBarAggregator _aggregator;
     private readonly object _aggregationGate = new();
+    private long _aggregationErrors;
 
     public WorkerEventRouter(
         RawMarketDataWriter rawWriter,
@@ -37,20 +38,29 @@ public sealed class WorkerEventRouter
         }
 
         _eventHub.Publish(marketEvent);
-        lock (_aggregationGate)
+        try
         {
-            if (_aggregator.TryProcess(marketEvent, out var transition))
+            lock (_aggregationGate)
             {
-                WriteBar(transition.CompletedBar);
-                WriteBar(transition.RevisedBar);
+                if (_aggregator.TryProcess(marketEvent, out var transition))
+                {
+                    WriteBar(transition.CompletedBar);
+                    WriteBar(transition.RevisedBar);
+                }
             }
         }
-
+        catch
+        {
+            Interlocked.Increment(ref _aggregationErrors);
+            throw;
+        }
     }
 
     internal MinuteBarAggregator Aggregator => _aggregator;
 
     public long DroppedConsumerEvents => _eventHub.GetMetrics().Dropped;
+
+    public long AggregationErrors => Interlocked.Read(ref _aggregationErrors);
 
     public void ResetCumulativeBaseline(InstrumentId instrument)
     {

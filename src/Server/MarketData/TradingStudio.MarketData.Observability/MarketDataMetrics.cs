@@ -28,6 +28,14 @@ public sealed class MarketDataMetrics : IDisposable
     private int _instrumentsMissing;
     private long _maxEventLagMilliseconds;
     private long _barCoveragePpm;
+    private int _ctpQueueDepth;
+    private int _ctpQueuePeak;
+    private int _rawQueuePeak;
+    private int _barQueuePeak;
+    private long _archivePeakWorkingSetBytes;
+    private long _rawLastCommitUnixMilliseconds;
+    private long _barLastCommitUnixMilliseconds;
+    private int _rawReorderDepth;
     private readonly long _processStartTimeUnixSeconds =
         DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
@@ -69,6 +77,86 @@ public sealed class MarketDataMetrics : IDisposable
             "marketdata.archive.duration",
             "秒",
             "归档单个交易日的耗时。");
+        RawBatchCommitSeconds = _meter.CreateHistogram<double>(
+            "marketdata.raw.batch.commit.duration",
+            "秒",
+            "Raw 批次提交耗时。");
+        BarBatchCommitSeconds = _meter.CreateHistogram<double>(
+            "marketdata.bars.batch.commit.duration",
+            "秒",
+            "分钟线批次提交耗时。");
+        RecoveryDurationSeconds = _meter.CreateHistogram<double>(
+            "marketdata.recovery.duration",
+            "秒",
+            "启动恢复耗时。");
+        CtpTicksReceived = _meter.CreateCounter<long>(
+            "marketdata.ctp.ticks.received",
+            "条",
+            "CTP 回调收到的快照数。");
+        CtpTicksQueued = _meter.CreateCounter<long>(
+            "marketdata.ctp.ticks.queued",
+            "条",
+            "CTP 回调成功入队的快照数。");
+        CtpTicksDropped = _meter.CreateCounter<long>(
+            "marketdata.ctp.ticks.dropped",
+            "条",
+            "CTP 回调队列满导致丢弃的快照数。");
+        RawBatchFailed = _meter.CreateCounter<long>(
+            "marketdata.raw.batch.failed",
+            "次",
+            "Raw 批次提交失败次数。");
+        BarBatchFailed = _meter.CreateCounter<long>(
+            "marketdata.bars.batch.failed",
+            "次",
+            "分钟线批次提交失败次数。");
+        HubDropped = _meter.CreateCounter<long>(
+            "marketdata.hub.dropped",
+            "条",
+            "MarketEventHub 订阅者队列满导致丢弃的事件数。");
+        RouterErrors = _meter.CreateCounter<long>(
+            "marketdata.router.errors",
+            "次",
+            "Router/聚合处理异常次数。");
+        _meter.CreateObservableGauge(
+            "marketdata.ctp.queue.depth",
+            () => Volatile.Read(ref _ctpQueueDepth),
+            "条",
+            "当前 CTP 回调队列深度（各分片合计）。");
+        _meter.CreateObservableGauge(
+            "marketdata.ctp.queue.peak",
+            () => Volatile.Read(ref _ctpQueuePeak),
+            "条",
+            "CTP 回调队列峰值深度。");
+        _meter.CreateObservableGauge(
+            "marketdata.raw.queue.peak",
+            () => Volatile.Read(ref _rawQueuePeak),
+            "条",
+            "Raw 队列峰值深度。");
+        _meter.CreateObservableGauge(
+            "marketdata.bars.queue.peak",
+            () => Volatile.Read(ref _barQueuePeak),
+            "条",
+            "分钟线队列峰值深度。");
+        _meter.CreateObservableGauge(
+            "marketdata.archive.peak_working_set.bytes",
+            () => Interlocked.Read(ref _archivePeakWorkingSetBytes),
+            "字节",
+            "归档后观测的进程峰值工作集。");
+        _meter.CreateObservableGauge(
+            "marketdata.raw.last_commit.timestamp_seconds",
+            () => Interlocked.Read(ref _rawLastCommitUnixMilliseconds) / 1000d,
+            "秒",
+            "Raw 最后成功批次提交时间（Unix 秒，0 表示尚无提交）。");
+        _meter.CreateObservableGauge(
+            "marketdata.bars.last_commit.timestamp_seconds",
+            () => Interlocked.Read(ref _barLastCommitUnixMilliseconds) / 1000d,
+            "秒",
+            "分钟线最后成功批次提交时间（Unix 秒，0 表示尚无提交）。");
+        _meter.CreateObservableGauge(
+            "marketdata.raw.reorder.depth",
+            () => Volatile.Read(ref _rawReorderDepth),
+            "条",
+            "Raw 乱序重排窗口深度（MD-02/Stage 3 引入；当前预留为 0）。");
 
         _meter.CreateObservableGauge(
             "marketdata.raw.queue.depth",
@@ -193,6 +281,26 @@ public sealed class MarketDataMetrics : IDisposable
 
     public Histogram<double> ArchiveDurationSeconds { get; }
 
+    public Histogram<double> RawBatchCommitSeconds { get; }
+
+    public Histogram<double> BarBatchCommitSeconds { get; }
+
+    public Histogram<double> RecoveryDurationSeconds { get; }
+
+    public Counter<long> CtpTicksReceived { get; }
+
+    public Counter<long> CtpTicksQueued { get; }
+
+    public Counter<long> CtpTicksDropped { get; }
+
+    public Counter<long> RawBatchFailed { get; }
+
+    public Counter<long> BarBatchFailed { get; }
+
+    public Counter<long> HubDropped { get; }
+
+    public Counter<long> RouterErrors { get; }
+
     public void UpdateConfiguration(
         int rawQueueCapacity,
         int barQueueCapacity)
@@ -227,6 +335,36 @@ public sealed class MarketDataMetrics : IDisposable
             (long)Math.Round(
                 Math.Clamp(coverage, 0, 1) * 1_000_000,
                 MidpointRounding.AwayFromZero));
+
+    public void UpdateCtpQueue(int queueDepth, int peakQueueDepth)
+    {
+        Volatile.Write(ref _ctpQueueDepth, queueDepth);
+        Volatile.Write(ref _ctpQueuePeak, peakQueueDepth);
+    }
+
+    public void UpdateWriterPeaks(int rawQueuePeak, int barQueuePeak)
+    {
+        Volatile.Write(ref _rawQueuePeak, rawQueuePeak);
+        Volatile.Write(ref _barQueuePeak, barQueuePeak);
+    }
+
+    public void UpdateArchivePeakWorkingSet(long bytes) =>
+        Interlocked.Exchange(ref _archivePeakWorkingSetBytes, bytes);
+
+    public void UpdateCommitTimes(
+        DateTimeOffset? rawLastCommitAt,
+        DateTimeOffset? barLastCommitAt)
+    {
+        Interlocked.Exchange(
+            ref _rawLastCommitUnixMilliseconds,
+            rawLastCommitAt?.ToUnixTimeMilliseconds() ?? 0);
+        Interlocked.Exchange(
+            ref _barLastCommitUnixMilliseconds,
+            barLastCommitAt?.ToUnixTimeMilliseconds() ?? 0);
+    }
+
+    public void UpdateReorderDepth(int depth) =>
+        Volatile.Write(ref _rawReorderDepth, depth);
 
     public void UpdatePipeline(
         int rawQueueDepth,

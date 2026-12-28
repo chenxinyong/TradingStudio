@@ -133,6 +133,67 @@ public sealed class ParquetArchiveTests
     }
 
     [Test]
+    public async Task KnownIssue_RewritingPartitionSilentlyOverwritesExistingArchive()
+    {
+        // Stage 1 复现用例：当前 WriteRawAsync 对已存在分区直接覆盖（File.Move overwrite:true），
+        // 未拒绝覆盖已有有效归档；MD-04 归档状态机改造后应更新本用例。
+        var archive = new ParquetArchive(_root);
+        var tradingDay = new DateOnly(2026, 12, 3);
+        var first = Raw(
+            1,
+            MarketEventKind.Trade,
+            new TradeEvent(100m, 1, 10, 1_000m, TradeDirection.Buy));
+        var firstEntry = await archive.WriteRawAsync(
+            tradingDay,
+            new[] { first },
+            CancellationToken.None);
+        var second = Raw(
+            2,
+            MarketEventKind.Trade,
+            new TradeEvent(200m, 1, 20, 2_000m, TradeDirection.Buy));
+        var secondEntry = await archive.WriteRawAsync(
+            tradingDay,
+            new[] { second },
+            CancellationToken.None);
+        Assert.That(secondEntry.RelativePath, Is.EqualTo(firstEntry.RelativePath));
+        var restored = await archive.ReadRawAsync(
+            secondEntry.RelativePath,
+            CancellationToken.None);
+        Assert.That(restored, Has.Count.EqualTo(1));
+        Assert.That(restored[0].Event.Trade!.Value.Price, Is.EqualTo(200m));
+    }
+
+    [Test]
+    public async Task KnownIssue_MissingCatalogIsNotRecoveredFromExistingFiles()
+    {
+        // Stage 1 复现用例：Parquet 文件仍存在但 catalog 丢失时，没有启动一致性扫描/恢复。
+        var archive = new ParquetArchive(_root);
+        await archive.WriteRawAsync(
+            new DateOnly(2026, 12, 3),
+            new[]
+            {
+                Raw(
+                    1,
+                    MarketEventKind.Trade,
+                    new TradeEvent(100m, 1, 10, 1_000m, TradeDirection.Buy))
+            },
+            CancellationToken.None);
+        File.Delete(Path.Combine(_root, "archive-catalog.json"));
+        var reopened = new ParquetArchive(_root);
+        Exception? caught = null;
+        try
+        {
+            await reopened.VerifyAsync(CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            caught = exception;
+        }
+
+        Assert.That(caught, Is.InstanceOf<FileNotFoundException>());
+    }
+
+    [Test]
     public void PublicArchiveSchemaContainsNoVendorOrLeanFields()
     {
         var rawProperties = typeof(ParquetRawEventRow)

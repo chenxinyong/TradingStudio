@@ -104,7 +104,17 @@ public sealed class CtpMdShardSet : IDisposable
                 .Where(value => value.LastReceivedTime.HasValue)
                 .Select(value => value.LastReceivedTime!.Value)
                 .DefaultIfEmpty()
-                .Max());
+                .Max())
+        {
+            PeakQueueDepth = metrics.Length == 0
+                ? 0
+                : metrics.Max(value => value.PeakQueueDepth),
+            LastDroppedTime = metrics
+                .Where(value => value.LastDroppedTime.HasValue)
+                .Select(value => value.LastDroppedTime!.Value)
+                .DefaultIfEmpty()
+                .Max()
+        };
     }
 
     public void Dispose()

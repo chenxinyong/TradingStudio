@@ -47,6 +47,13 @@ public sealed class MarketDataMetricsTests
             missing: 2,
             maxEventLagSeconds: 1.5);
         metrics.UpdateQuality(0.995);
+        metrics.UpdateCtpQueue(3, 7);
+        metrics.UpdateWriterPeaks(11, 4);
+        metrics.UpdateArchivePeakWorkingSet(1234);
+        metrics.UpdateCommitTimes(
+            new DateTimeOffset(2026, 12, 28, 9, 30, 0, TimeSpan.Zero),
+            null);
+        metrics.UpdateReorderDepth(0);
 
         listener.RecordObservableInstruments();
 
@@ -103,6 +110,31 @@ public sealed class MarketDataMetricsTests
             Assert.That(
                 measurements["marketdata.bar.coverage"],
                 Is.EqualTo(0.995));
+            Assert.That(
+                measurements["marketdata.ctp.queue.depth"],
+                Is.EqualTo(3));
+            Assert.That(
+                measurements["marketdata.ctp.queue.peak"],
+                Is.EqualTo(7));
+            Assert.That(
+                measurements["marketdata.raw.queue.peak"],
+                Is.EqualTo(11));
+            Assert.That(
+                measurements["marketdata.bars.queue.peak"],
+                Is.EqualTo(4));
+            Assert.That(
+                measurements["marketdata.archive.peak_working_set.bytes"],
+                Is.EqualTo(1234));
+            Assert.That(
+                measurements["marketdata.raw.last_commit.timestamp_seconds"],
+                Is.EqualTo(new DateTimeOffset(2026, 12, 28, 9, 30, 0, TimeSpan.Zero)
+                    .ToUnixTimeSeconds()));
+            Assert.That(
+                measurements["marketdata.bars.last_commit.timestamp_seconds"],
+                Is.EqualTo(0));
+            Assert.That(
+                measurements["marketdata.raw.reorder.depth"],
+                Is.EqualTo(0));
         });
     }
 }

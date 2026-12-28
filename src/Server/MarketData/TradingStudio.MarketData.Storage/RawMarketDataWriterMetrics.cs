@@ -6,4 +6,15 @@ public readonly record struct RawMarketDataWriterMetrics(
     long Dropped,
     long Batches,
     int QueueDepth,
-    Exception? Failure);
+    Exception? Failure)
+{
+    public int PeakQueueDepth { get; init; }
+
+    public long FailedBatches { get; init; }
+
+    public double LastCommitMilliseconds { get; init; }
+
+    public double TotalCommitMilliseconds { get; init; }
+
+    public DateTimeOffset? LastCommitAt { get; init; }
+}

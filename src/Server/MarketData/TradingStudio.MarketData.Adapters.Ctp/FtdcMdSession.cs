@@ -31,6 +31,8 @@ public sealed class FtdcMdSession : IDisposable
     private long _received;
     private long _queued;
     private long _dropped;
+    private int _peakQueueDepth;
+    private long _lastDroppedTimeTicks = DateTimeOffset.MinValue.Ticks;
     private long _lastReceivedTimeTicks = DateTimeOffset.MinValue.Ticks;
     private readonly CtpSessionConnectionEvents? _events;
 
@@ -329,6 +331,7 @@ public sealed class FtdcMdSession : IDisposable
     public CtpMdMetrics GetMetrics(long normalized = 0, long rejected = 0)
     {
         var lastTicks = Interlocked.Read(ref _lastReceivedTimeTicks);
+        var lastDroppedTicks = Interlocked.Read(ref _lastDroppedTimeTicks);
         return new CtpMdMetrics(
             Interlocked.Read(ref _received),
             Interlocked.Read(ref _queued),
@@ -338,7 +341,13 @@ public sealed class FtdcMdSession : IDisposable
             _ticks.Reader.Count,
             lastTicks == DateTimeOffset.MinValue.Ticks
                 ? null
-                : new DateTimeOffset(lastTicks, TimeSpan.Zero));
+                : new DateTimeOffset(lastTicks, TimeSpan.Zero))
+        {
+            PeakQueueDepth = Volatile.Read(ref _peakQueueDepth),
+            LastDroppedTime = lastDroppedTicks == DateTimeOffset.MinValue.Ticks
+                ? null
+                : new DateTimeOffset(lastDroppedTicks, TimeSpan.Zero)
+        };
     }
 
     public void Dispose()
@@ -619,10 +628,30 @@ public sealed class FtdcMdSession : IDisposable
         if (_ticks.Writer.TryWrite(snapshot))
         {
             Interlocked.Increment(ref _queued);
+            UpdatePeakQueueDepth(_ticks.Reader.Count);
         }
         else
         {
             Interlocked.Increment(ref _dropped);
+            Interlocked.Exchange(ref _lastDroppedTimeTicks, receivedTime.Ticks);
+        }
+    }
+
+    private void UpdatePeakQueueDepth(int depth)
+    {
+        var current = Volatile.Read(ref _peakQueueDepth);
+        while (depth > current)
+        {
+            var observed = Interlocked.CompareExchange(
+                ref _peakQueueDepth,
+                depth,
+                current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
         }
     }
 

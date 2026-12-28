@@ -47,6 +47,11 @@ public sealed class MarketDataWorker : BackgroundService
     private ITradingCalendar? _tradingCalendar;
     private SessionCalendar[] _sessionCalendars = [];
     private long _lastUniverseRefreshTicks;
+    private readonly Dictionary<int, (CtpMarketDataSession Session, long Received, long Queued, long Dropped)> _lastCtpMetrics = [];
+    private readonly Dictionary<int, long> _lastCtpDropLogTicks = [];
+    private long _ctpDroppedTotal;
+    private long _lastHubDropped;
+    private long _lastRouterErrors;
 
     public MarketDataWorker(
         IOptions<WorkerOptions> options,
@@ -202,24 +207,40 @@ public sealed class MarketDataWorker : BackgroundService
                 "开始启动恢复：范围 {Start:yyyy-MM-dd HH:mm:ss} ~ {End:yyyy-MM-dd HH:mm:ss}。",
                 recoveryStart,
                 recoveryEnd);
+            var recoveryTimer = Stopwatch.StartNew();
             var recoveredBars = await recovery.RecoverAsync(
                 plan,
                 recoveryStart,
                 recoveryEnd,
                 stoppingToken);
+            recoveryTimer.Stop();
+            _metrics.RecoveryDurationSeconds.Record(
+                recoveryTimer.Elapsed.TotalSeconds);
             recoveryActivity?.SetTag(
                 "marketdata.minute_bars",
                 recoveredBars);
             _logger.LogInformation(
-                "启动恢复完成：重建 {Count} 根分钟 K 线。",
-                recoveredBars);
+                "启动恢复完成：重建 {Count} 根分钟 K 线，耗时 {ElapsedMs:F1} ms。",
+                recoveredBars,
+                recoveryTimer.Elapsed.TotalMilliseconds);
 
             _writer = new RawMarketDataWriter(
                 _store,
                 "FtdcNet.CTP 1.5.0",
                 _options.RawQueueCapacity,
                 _options.BatchSize,
-                disposeStore: false);
+                disposeStore: false,
+                batchCompleted: (seconds, succeeded) =>
+                {
+                    if (succeeded)
+                    {
+                        _metrics.RawBatchCommitSeconds.Record(seconds);
+                    }
+                    else
+                    {
+                        _metrics.RawBatchFailed.Add(1);
+                    }
+                });
             _barWriter = new MinuteBarWriter(
                 _store,
                 _store,
@@ -227,7 +248,18 @@ public sealed class MarketDataWorker : BackgroundService
                 Math.Max(1, _options.BatchSize / 10),
                 catalog: catalog,
                 tradingCalendar: _tradingCalendar,
-                rebuildDerivedBars: _options.LiveDerivedRebuild);
+                rebuildDerivedBars: _options.LiveDerivedRebuild,
+                batchCompleted: (seconds, succeeded) =>
+                {
+                    if (succeeded)
+                    {
+                        _metrics.BarBatchCommitSeconds.Record(seconds);
+                    }
+                    else
+                    {
+                        _metrics.BarBatchFailed.Add(1);
+                    }
+                });
             _logger.LogInformation(
                 "写入器已启动：Raw 队列容量={RawQueue}，分钟线队列容量={BarQueue}。",
                 _options.RawQueueCapacity,
@@ -239,13 +271,19 @@ public sealed class MarketDataWorker : BackgroundService
                 catalog,
                 _tradingCalendar);
             _router = router;
+            var hydrateTimer = Stopwatch.StartNew();
             await recovery.HydrateAsync(
                 router.Aggregator,
                 plan,
                 recoveryStart,
                 recoveryEnd,
                 stoppingToken);
-            _logger.LogInformation("活跃分钟恢复完成，开始连接行情前置。");
+            hydrateTimer.Stop();
+            _metrics.RecoveryDurationSeconds.Record(
+                hydrateTimer.Elapsed.TotalSeconds);
+            _logger.LogInformation(
+                "活跃分钟恢复完成，耗时 {ElapsedMs:F1} ms，开始连接行情前置。",
+                hydrateTimer.Elapsed.TotalMilliseconds);
             long lastTickTicks = DateTimeOffset.MinValue.Ticks;
             long lastReceiveTicks = DateTimeOffset.MinValue.Ticks;
             long eventCount = 0;
@@ -545,6 +583,33 @@ public sealed class MarketDataWorker : BackgroundService
                     _metrics.EventsReceived,
                     Interlocked.Read(ref eventCount),
                     ref _lastEventsReceived);
+                var ctpObservability = UpdateCtpObservability();
+                _metrics.UpdateWriterPeaks(
+                    metrics.PeakQueueDepth,
+                    barMetrics.PeakQueueDepth);
+                _metrics.UpdateCommitTimes(
+                    metrics.LastCommitAt,
+                    barMetrics.LastCommitAt);
+                var hubDropped = _router?.DroppedConsumerEvents ?? 0;
+                UpdateCounter(
+                    _metrics.HubDropped,
+                    hubDropped,
+                    ref _lastHubDropped);
+                var routerErrors = _router?.AggregationErrors ?? 0;
+                UpdateCounter(
+                    _metrics.RouterErrors,
+                    routerErrors,
+                    ref _lastRouterErrors);
+                _health.SetObservability(
+                    ctpObservability.DroppedTotal,
+                    ctpObservability.QueueDepth,
+                    ctpObservability.QueuePeak,
+                    metrics.PeakQueueDepth,
+                    barMetrics.PeakQueueDepth,
+                    hubDropped,
+                    routerErrors,
+                    metrics.LastCommitAt,
+                    barMetrics.LastCommitAt);
                 var currentCheckpoint =
                     await _store.GetCheckpointAsync(stoppingToken) ?? 0;
                 _health.SetPersistence(
@@ -725,6 +790,23 @@ public sealed class MarketDataWorker : BackgroundService
                                 new KeyValuePair<string, object?>(
                                     "trading.day",
                                     nextDay.ToString("yyyyMMdd")));
+                            var peakWorkingSet = Process.GetCurrentProcess().PeakWorkingSet64;
+                            _metrics.UpdateArchivePeakWorkingSet(peakWorkingSet);
+                            _logger.LogInformation(
+                                "归档观测：交易日 {TradingDay}，耗时 {ElapsedSeconds:F1}s，" +
+                                "分区 {Partitions}，峰值工作集 {PeakWorkingSetMb:F1} MB，" +
+                                "raw读 {RawReadSeconds:F1}s，raw写 {RawWriteSeconds:F1}s，" +
+                                "bars读 {BarsReadSeconds:F1}s，bars写 {BarsWriteSeconds:F1}s，" +
+                                "校验 {VerifySeconds:F1}s。",
+                                nextDay,
+                                archiveTimer.Elapsed.TotalSeconds,
+                                partitionCount,
+                                peakWorkingSet / 1024d / 1024d,
+                                archiveService.LastRawReadSeconds,
+                                archiveService.LastRawWriteSeconds,
+                                archiveService.LastBarsReadSeconds,
+                                archiveService.LastBarsWriteSeconds,
+                                archiveService.LastVerifySeconds);
                             archiveActivity?.SetTag(
                                 "marketdata.partitions",
                                 partitionCount);
@@ -897,6 +979,86 @@ public sealed class MarketDataWorker : BackgroundService
                 }
             }
         }
+    }
+
+    private (long DroppedTotal, long QueueDepth, long QueuePeak) UpdateCtpObservability()
+    {
+        long queueDepth = 0;
+        var queuePeak = 0;
+        foreach (var pair in _shardControllers)
+        {
+            if (pair.Value.ActiveSession is not CtpMarketDataSession session)
+            {
+                continue;
+            }
+
+            CtpMdMetrics metrics;
+            try
+            {
+                metrics = session.GetMetrics();
+            }
+            catch (ObjectDisposedException)
+            {
+                continue;
+            }
+
+            if (!_lastCtpMetrics.TryGetValue(pair.Key, out var previous) ||
+                !ReferenceEquals(previous.Session, session))
+            {
+                previous = (session, 0, 0, 0);
+            }
+
+            var shardTag = new KeyValuePair<string, object?>("shard", pair.Key);
+            var receivedDelta = metrics.Received >= previous.Received
+                ? metrics.Received - previous.Received
+                : metrics.Received;
+            var queuedDelta = metrics.Queued >= previous.Queued
+                ? metrics.Queued - previous.Queued
+                : metrics.Queued;
+            var droppedDelta = metrics.Dropped >= previous.Dropped
+                ? metrics.Dropped - previous.Dropped
+                : metrics.Dropped;
+            if (receivedDelta > 0)
+            {
+                _metrics.CtpTicksReceived.Add(receivedDelta, shardTag);
+            }
+
+            if (queuedDelta > 0)
+            {
+                _metrics.CtpTicksQueued.Add(queuedDelta, shardTag);
+            }
+
+            if (droppedDelta > 0)
+            {
+                _metrics.CtpTicksDropped.Add(droppedDelta, shardTag);
+                _ctpDroppedTotal += droppedDelta;
+                var nowTicks = DateTimeOffset.UtcNow.UtcTicks;
+                if (!_lastCtpDropLogTicks.TryGetValue(pair.Key, out var lastLog) ||
+                    nowTicks - lastLog >= TimeSpan.FromSeconds(10).Ticks)
+                {
+                    _lastCtpDropLogTicks[pair.Key] = nowTicks;
+                    _logger.LogWarning(
+                        "CTP 行情队列丢弃：分片 {Shard} 新增 {Delta} 条，累计 {Total} 条，" +
+                        "当前队列深度 {QueueDepth}，峰值 {PeakQueueDepth}。",
+                        pair.Key,
+                        droppedDelta,
+                        _ctpDroppedTotal,
+                        metrics.QueueDepth,
+                        metrics.PeakQueueDepth);
+                }
+            }
+
+            _lastCtpMetrics[pair.Key] = (
+                session,
+                metrics.Received,
+                metrics.Queued,
+                metrics.Dropped);
+            queueDepth += metrics.QueueDepth;
+            queuePeak = Math.Max(queuePeak, metrics.PeakQueueDepth);
+        }
+
+        _metrics.UpdateCtpQueue((int)Math.Min(int.MaxValue, queueDepth), queuePeak);
+        return (_ctpDroppedTotal, queueDepth, queuePeak);
     }
 
     private static void UpdateCounter(

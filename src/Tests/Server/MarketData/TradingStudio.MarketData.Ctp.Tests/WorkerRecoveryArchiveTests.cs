@@ -267,6 +267,52 @@ public sealed class WorkerRecoveryArchiveTests
     }
 
     [Test]
+    public async Task KnownIssue_RouterThrowsWhenRawQueueIsFull()
+    {
+        // Stage 1 复现用例：Raw 队列满时 Router.Route 抛 IOException（当前会冒泡到分片重连）。
+        var (catalog, plan) = CreatePlan();
+        var store = new BlockingRawStore();
+        await using var rawWriter = new RawMarketDataWriter(
+            store,
+            "ctp-test",
+            queueCapacity: 1,
+            batchSize: 1,
+            flushInterval: TimeSpan.FromMinutes(1));
+        await using var barWriter = new MinuteBarWriter(
+            store,
+            queueCapacity: 1,
+            batchSize: 1,
+            flushInterval: TimeSpan.FromMinutes(1));
+        using var hub = new MarketEventHub(10);
+        var router = new WorkerEventRouter(rawWriter, barWriter, hub, catalog);
+        var start = new DateTimeOffset(2026, 12, 3, 9, 0, 0, TimeSpan.FromHours(8));
+        try
+        {
+            Assert.That(
+                () =>
+                {
+                    for (var index = 1; index <= 10; index++)
+                    {
+                        router.Route(Trade(
+                            plan[0].Definition.Id,
+                            index,
+                            start.AddMilliseconds(index),
+                            100m + index,
+                            1_000 + index,
+                            100_000m).Event);
+                    }
+                },
+                Throws.InstanceOf<IOException>());
+        }
+        finally
+        {
+            store.Release.TrySetResult();
+        }
+
+        Assert.That(rawWriter.GetMetrics().Dropped, Is.GreaterThan(0));
+    }
+
+    [Test]
     public async Task RouterFansOutRawBarsAndConsumerEvents()
     {
         var (catalog, plan) = CreatePlan();
@@ -440,6 +486,61 @@ public sealed class WorkerRecoveryArchiveTests
             10,
             new DateOnly(2026, 12, 15));
         return (catalog, planner.Build(["rb2612"], [contract], 1));
+    }
+
+    private sealed class BlockingRawStore : IRawMarketDataStore, IMinuteBarStore
+    {
+        public TaskCompletionSource Release { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ValueTask OpenAsync(CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+
+        public async ValueTask WriteRawBatchAsync(
+            ReadOnlyMemory<RawMarketDataRecord> events,
+            CancellationToken cancellationToken) =>
+            await Release.Task.WaitAsync(cancellationToken);
+
+        public IAsyncEnumerable<RawMarketDataRecord> ReplayAsync(
+            InstrumentId instrument,
+            DateTimeOffset start,
+            DateTimeOffset end,
+            CancellationToken cancellationToken) => Empty<RawMarketDataRecord>();
+
+        public ValueTask<long?> GetCheckpointAsync(CancellationToken cancellationToken) =>
+            ValueTask.FromResult<long?>(null);
+
+        public ValueTask CheckpointAsync(CancellationToken cancellationToken) =>
+            ValueTask.CompletedTask;
+
+        public ValueTask UpsertMinuteBarsAsync(
+            ReadOnlyMemory<MarketBar> bars,
+            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+        public ValueTask ReplaceMinuteBarsAsync(
+            InstrumentId instrument,
+            DateTimeOffset start,
+            DateTimeOffset end,
+            ReadOnlyMemory<MarketBar> bars,
+            CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+        public IAsyncEnumerable<MarketBar> ReadMinuteBarsAsync(
+            InstrumentId instrument,
+            DateTimeOffset start,
+            DateTimeOffset end,
+            CancellationToken cancellationToken) => Empty<MarketBar>();
+
+        public ValueTask DisposeAsync()
+        {
+            Release.TrySetResult();
+            return ValueTask.CompletedTask;
+        }
+
+        private static async IAsyncEnumerable<T> Empty<T>()
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
     }
 
     private static RawMarketDataRecord Trade(

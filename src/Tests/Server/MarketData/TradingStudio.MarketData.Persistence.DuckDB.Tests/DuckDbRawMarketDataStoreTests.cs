@@ -768,6 +768,147 @@ public sealed class DuckDbRawMarketDataStoreTests
         Assert.That(fiveMinute[0].Volume, Is.EqualTo(75m));
     }
 
+    [Test]
+    public async Task KnownIssue_CheckpointAdvancesOverMissingSequenceGap()
+    {
+        // Stage 1 复现用例：多分片/丢快照造成序号空洞时，当前 checkpoint 直接取批次最大 sequence。
+        var path = Path.Combine(_directory, "sequence-gap.duckdb");
+        await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await store.OpenAsync(CancellationToken.None);
+        await store.WriteRawBatchAsync(
+            new[] { Record(1), Record(3) },
+            CancellationToken.None);
+        Assert.That(
+            await store.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(3));
+    }
+
+    [Test]
+    public async Task KnownIssue_ReplayEnumerationBlocksConcurrentRawWrite()
+    {
+        // Stage 1 复现用例：当前 ReplayAsync 在异步枚举期间持续持有 _gate；
+        // MD-01 分页短锁改造后应改为“枚举暂停期间写入仍可完成”，届时更新本用例。
+        var path = Path.Combine(_directory, "replay-gate.duckdb");
+        await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await store.OpenAsync(CancellationToken.None);
+        var records = Enumerable.Range(1, 100).Select(index => Record(index)).ToArray();
+        await store.WriteRawBatchAsync(records, CancellationToken.None);
+        var start = new DateTimeOffset(2026, 12, 2, 13, 0, 0, TimeSpan.Zero);
+        var enumerator = store
+            .ReplayAsync(new InstrumentId(10), start, start.AddHours(2), CancellationToken.None)
+            .GetAsyncEnumerator();
+        Assert.That(await enumerator.MoveNextAsync(), Is.True);
+        var writeTask = store
+            .WriteRawBatchAsync(new[] { Record(101) }, CancellationToken.None)
+            .AsTask();
+        await Task.Delay(200);
+        Assert.That(writeTask.IsCompleted, Is.False);
+        while (await enumerator.MoveNextAsync())
+        {
+        }
+
+        await enumerator.DisposeAsync();
+        await writeTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.That(
+            await store.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(101));
+    }
+
+    [Test]
+    public async Task KnownIssue_GetCheckpointWaitsBehindReplayEnumeration()
+    {
+        // Stage 1 复现用例：WorkerHealth 主循环的 GetCheckpointAsync 也会等待 _gate；
+        // MD-01 改为读取内存缓存后不再等待数据库锁。
+        var path = Path.Combine(_directory, "checkpoint-gate.duckdb");
+        await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await store.OpenAsync(CancellationToken.None);
+        await store.WriteRawBatchAsync(new[] { Record(1) }, CancellationToken.None);
+        var start = new DateTimeOffset(2026, 12, 2, 13, 0, 0, TimeSpan.Zero);
+        var enumerator = store
+            .ReplayAsync(new InstrumentId(10), start, start.AddHours(2), CancellationToken.None)
+            .GetAsyncEnumerator();
+        Assert.That(await enumerator.MoveNextAsync(), Is.True);
+        var checkpointTask = store.GetCheckpointAsync(CancellationToken.None).AsTask();
+        await Task.Delay(200);
+        Assert.That(checkpointTask.IsCompleted, Is.False);
+        while (await enumerator.MoveNextAsync())
+        {
+        }
+
+        await enumerator.DisposeAsync();
+        Assert.That(
+            await checkpointTask.WaitAsync(TimeSpan.FromSeconds(5)),
+            Is.EqualTo(1));
+    }
+
+    [Test]
+    public async Task KnownIssue_CheckpointAdvancesToBatchMaxSequenceWithoutSnapshotCompleteness()
+    {
+        // Stage 1 复现用例：当前 checkpoint 取批次最大 sequence；仅写入某快照的部分事件也会推进。
+        var path = Path.Combine(_directory, "partial-checkpoint.duckdb");
+        await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await store.OpenAsync(CancellationToken.None);
+        var record = Record(2);
+        await store.WriteRawBatchAsync(new[] { record }, CancellationToken.None);
+        Assert.That(
+            await store.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(2));
+        await using var reopened = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await reopened.OpenAsync(CancellationToken.None);
+        Assert.That(
+            await reopened.GetCheckpointAsync(CancellationToken.None),
+            Is.EqualTo(2));
+    }
+
+    [Test]
+    public async Task KnownIssue_MultipleDepthEventsWithSameSequenceAndKindFailToPersist()
+    {
+        // Stage 1 复现用例（D-01 潜在缺陷）：同一快照多个 Depth 事件共享 (Sequence, Kind=Depth)，
+        // 与 Raw 表主键 (instrument_id, event_sequence, event_kind) 冲突。
+        var path = Path.Combine(_directory, "depth-pk.duckdb");
+        await using var store = new DuckDbRawMarketDataStore(path, "test", "ctp-test");
+        await store.OpenAsync(CancellationToken.None);
+        var time = new DateTimeOffset(2026, 12, 2, 21, 0, 0, TimeSpan.FromHours(8));
+        var instrument = new InstrumentId(10);
+        var header = new MarketEventHeader(
+            instrument,
+            time,
+            time.ToUniversalTime(),
+            7,
+            MarketEventKind.Depth,
+            "CTP",
+            DataQuality.Complete);
+        var records = new[]
+        {
+            new RawMarketDataRecord(
+                new MarketDataEnvelope(
+                    header,
+                    new DepthEvent(DepthSide.Bid, 2, 3078m, 5, DepthOperation.Upsert)),
+                SchemaVersion.Current,
+                "test",
+                "ctp-test"),
+            new RawMarketDataRecord(
+                new MarketDataEnvelope(
+                    header,
+                    new DepthEvent(DepthSide.Bid, 3, 3077m, 6, DepthOperation.Upsert)),
+                SchemaVersion.Current,
+                "test",
+                "ctp-test")
+        };
+        Exception? caught = null;
+        try
+        {
+            await store.WriteRawBatchAsync(records, CancellationToken.None);
+        }
+        catch (Exception exception)
+        {
+            caught = exception;
+        }
+
+        Assert.That(caught, Is.Not.Null);
+        Assert.That(caught!.Message, Does.Contain("PRIMARY KEY"));
+    }
+
     private static RawMarketDataRecord Record(
         long sequence,
         DateTimeOffset? exchangeTime = null)

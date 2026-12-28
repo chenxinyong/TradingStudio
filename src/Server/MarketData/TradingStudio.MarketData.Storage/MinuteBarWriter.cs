@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Threading.Channels;
 using TradingStudio.MarketData.Abstractions;
 using TradingStudio.MarketData.Aggregation;
@@ -19,6 +20,12 @@ public sealed class MinuteBarWriter : IAsyncDisposable
     private long _enqueued;
     private long _written;
     private long _dropped;
+    private long _failedBatches;
+    private int _peakQueueDepth;
+    private long _lastCommitTicks;
+    private long _totalCommitTicks;
+    private long _lastCommitAtTicks;
+    private readonly Action<double, bool>? _batchCompleted;
     private long _lastBarTicks = DateTimeOffset.MinValue.Ticks;
     private int _pending;
     private int _disposed;
@@ -32,9 +39,11 @@ public sealed class MinuteBarWriter : IAsyncDisposable
         TimeSpan? flushInterval = null,
         InstrumentCatalog? catalog = null,
         ITradingCalendar? tradingCalendar = null,
-        bool rebuildDerivedBars = true)
+        bool rebuildDerivedBars = true,
+        Action<double, bool>? batchCompleted = null)
     {
         _store = store ?? throw new ArgumentNullException(nameof(store));
+        _batchCompleted = batchCompleted;
         if (queueCapacity <= 0 || batchSize <= 0)
         {
             throw new ArgumentOutOfRangeException(
@@ -73,6 +82,7 @@ public sealed class MinuteBarWriter : IAsyncDisposable
         if (pending <= _queueCapacity && _queue.Writer.TryWrite(bar))
         {
             Interlocked.Increment(ref _enqueued);
+            UpdatePeakQueueDepth(_queue.Reader.Count);
             return true;
         }
 
@@ -99,7 +109,17 @@ public sealed class MinuteBarWriter : IAsyncDisposable
             Interlocked.Read(ref _dropped),
             0,
             _queue.Reader.Count,
-            Volatile.Read(ref _failure));
+            Volatile.Read(ref _failure))
+        {
+            PeakQueueDepth = Volatile.Read(ref _peakQueueDepth),
+            FailedBatches = Interlocked.Read(ref _failedBatches),
+            LastCommitMilliseconds = Interlocked.Read(ref _lastCommitTicks) / 1000d,
+            TotalCommitMilliseconds = Interlocked.Read(ref _totalCommitTicks) / 1000d,
+            LastCommitAt = Interlocked.Read(ref _lastCommitAtTicks) is var ticks &&
+                ticks > 0
+                    ? new DateTimeOffset(ticks, TimeSpan.Zero)
+                    : null
+        };
 
     public async ValueTask DisposeAsync()
     {
@@ -185,7 +205,19 @@ public sealed class MinuteBarWriter : IAsyncDisposable
             .GroupBy(bar => (bar.Instrument, bar.Start))
             .Select(group => group.OrderByDescending(bar => bar.Revision).First())
             .ToArray();
-        await _store.UpsertMinuteBarsAsync(latest, CancellationToken.None);
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await _store.UpsertMinuteBarsAsync(latest, CancellationToken.None);
+        }
+        catch
+        {
+            RecordBatchResult(started, succeeded: false);
+            Interlocked.Increment(ref _failedBatches);
+            throw;
+        }
+
+        RecordBatchResult(started, succeeded: true);
         if (_derivedRebuilder is not null)
         {
             foreach (var instrumentGroup in latest.GroupBy(bar => bar.Instrument))
@@ -219,5 +251,32 @@ public sealed class MinuteBarWriter : IAsyncDisposable
             ref _lastBarTicks,
             latest.Max(bar => bar.Start).UtcTicks);
         batch.Clear();
+    }
+
+    private void RecordBatchResult(long started, bool succeeded)
+    {
+        var elapsedTicks = Stopwatch.GetElapsedTime(started).Ticks;
+        Interlocked.Exchange(ref _lastCommitTicks, elapsedTicks / 10);
+        Interlocked.Add(ref _totalCommitTicks, elapsedTicks / 10);
+        Interlocked.Exchange(ref _lastCommitAtTicks, DateTimeOffset.UtcNow.UtcTicks);
+        _batchCompleted?.Invoke(elapsedTicks / (double)TimeSpan.TicksPerSecond, succeeded);
+    }
+
+    private void UpdatePeakQueueDepth(int depth)
+    {
+        var current = Volatile.Read(ref _peakQueueDepth);
+        while (depth > current)
+        {
+            var observed = Interlocked.CompareExchange(
+                ref _peakQueueDepth,
+                depth,
+                current);
+            if (observed == current)
+            {
+                return;
+            }
+
+            current = observed;
+        }
     }
 }

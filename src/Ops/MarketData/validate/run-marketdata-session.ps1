@@ -409,6 +409,9 @@ function Write-SessionReport {
     if ($summaryResult -eq "WARN") {
         $warnings.Add("Collector evidence result is WARN.")
     }
+    if ($summaryResult -eq "FAIL_DATA_LOSS") {
+        $warnings.Add("Collector evidence result is FAIL_DATA_LOSS (data loss detected).")
+    }
     if ($null -ne $healthUptime -and
         $healthUptime -lt $MinHealthUptimePercent) {
         $warnings.Add((
@@ -505,6 +508,7 @@ function Write-SessionReport {
 - Reconnects: $reconnectsDisplay
 - MD login timeouts: $loginTimeouts
 - BarsGap ratio: $barsGapRatioDisplay
+- Thresholds: MinHealthUptimePercent=$MinHealthUptimePercent, MaxReconnects=$MaxReconnects, MaxBarsGapRatio=$MaxBarsGapRatio
 - Result: $result
 
 ## Quality
